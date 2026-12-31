@@ -1,0 +1,14 @@
+HOW TO BUILD CURBSIDE
+
+curbside.luau, in the scripts folder of the release, is its own source code. VISE runs it as it is.
+
+curbside.asi is built from the files in this folder, on Windows with LLVM (clang and lld-link, made with 23.1.7).
+Run these in this folder:
+
+  clang --target=x86_64-pc-windows-msvc -std=c11 -ffreestanding -fno-builtin -Wall -Wextra -O2 -I. -c plugin.c -o plugin.obj
+  lld-link /def:k.def /machine:x64 /out:k.lib
+  lld-link /def:u.def /machine:x64 /out:u.lib
+  lld-link /dll /nodefaultlib /entry:DllMain /out:curbside.asi plugin.obj k.lib u.lib
+
+Add -DDETAIL=1 to the first line for a build that writes much more to vise.log.
+License: GPL-3.0-or-later, see LICENSE-GPL-3.0.txt. The other license files belong to the projects named in the README.

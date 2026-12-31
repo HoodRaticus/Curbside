@@ -1,0 +1,118 @@
+<p align="center"><img src="images/icon.png" width="128" alt="Curbside icon"></p>
+
+<h1 align="center">Curbside</h1>
+
+<p align="center">by HoodRaticus</p>
+
+<p align="center"><b>Buy and sell cars in GTA 6 story mode, on your phone or at the game's own dealerships.</b></p>
+
+![New cars in the Curbside app, with a picture and price](images/new-cars.jpg)
+
+Browse 158 new cars on the in-game phone, hunt for a bargain on the used car list, or walk onto one of 11 lots around Leonida and buy the car in front of you. When you get tired of a car, sell it to the dealer, or meet a private buyer who pays more. Just remember that not everyone is as nice as they sound.
+
+**[Download the latest version](../../releases/latest)**
+
+> [!WARNING]
+> Curbside spends your game money and sells cars for good. Back up your story saves before you use it for the first time.
+
+## Features
+
+- **Phone app.** New and used cars, with the game's own pictures and prices based on the real cars behind them.
+- **11 dealerships on the map.** Stand next to a car that is for sale, see its price and hold **Y** to buy it.
+- **Used cars** with mileage, condition and a title. The list changes every game day.
+- **Delivery.** Free the next morning, or $250 for a rush delivery that takes about 30 seconds.
+- **Sell your cars.** Take the dealer's money at once, or list the car and meet a buyer somewhere in the city.
+- **Car history.** Crashes stay on a car's record and lower its price.
+- **GPS tracker.** You can fit one to your car, just in case.
+- **Settings.** Change the keys, how fast buyers come and how often robberies happen, or turn the map icons off.
+- **Part of your save.** Orders, listings and car history are kept inside your story save.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![The Curbside app on the phone](images/phone.jpg) | ![The first page of the app](images/app.jpg) |
+| ![Buying a used car at a dealership](images/dealership.jpg) | ![Mileage, condition and title before you buy](images/question.jpg) |
+| ![The settings: how fast buyers come, robberies, map icons](images/settings.jpg) | ![All 11 dealerships on the map](images/map.jpg) |
+
+![A notice: a buyer wants your car](images/meeting.jpg)
+
+## What you need
+
+| | |
+|---|---|
+| Game | GTA 6 story mode on PC, build 1.0.2.1. On another build Curbside does not start. |
+| [VISE](https://github.com/letilav0/VISE) | Made and tested with 1.2.2. Version 1.2.5 works too, but on some launchers it [fills `vise.log` and can make the game stutter](https://github.com/letilav0/VISE/issues/736), even without mods. If that happens, use 1.2.2 or a newer version. |
+| Vodka Continued | Tested on 1.1.4 and 1.1.5 |
+| Larp More Better | Tested on 0.8.1 with VISE 1.2.2. **Version 0.9 is not tested yet.** |
+
+## Install
+
+### With aVIary (recommended)
+
+[aVIary](https://github.com/CrumbleCode/aVIary) is a free, open-source mod manager for GTA 6 that installs, updates and removes mods for you.
+
+1. Back up your story saves.
+2. In aVIary, go to **My mods**, then **Add a mod**, and paste the link to this page.
+3. Make sure VISE is installed and switched on too.
+
+### By hand
+
+1. Close the game and back up your story saves.
+2. Download the zip from [Releases](../../releases/latest) and unpack it.
+3. Open the folder that has `vise_core.dll` in it. Usually that is:
+   - Vodka Continued: `%LOCALAPPDATA%\vodka-continued`
+   - Larp More Better: `%LOCALAPPDATA%\larp-more-better\bin`
+4. Copy the `plugins` and `scripts` folders from the zip into it, next to the ones already there. Don't put them in `mods`.
+5. Start the game, load your save and take out the phone. Curbside's icon is a white car in front of a sunset, maybe on the second page.
+
+To update, copy the new files over the old ones with the game closed. After updating your launcher, check that the files are still there.
+
+## Keys
+
+| Key | What it does |
+|---|---|
+| Numpad + | Open Curbside without the phone (Num Lock on) |
+| Up, Down | Move. Q and E jump a page |
+| Enter, Backspace | Pick, go back |
+| Hold Y | Buy the car next to you at a dealership |
+| Hold Q | Decline, when you are asked |
+
+You can change Numpad +, Y and Q in the app under **Settings**, **Key bindings**. If a deal goes wrong, the keys you can use are shown on the screen.
+
+## Good to know
+
+- You need money in the bank, a free garage space, and no more than one car out of the garage to buy.
+- You can only sell cars you bought from Curbside. Cars from the story are never offered for sale.
+- Every car comes as a plain version of its model. Rims or trim can differ a little from the one you see on the lot.
+- The Voyager has no picture yet, and the Reynolds Kit Car can't be bought.
+- PandaMart can stay installed next to it.
+
+**Coming up:** motorcycles, work trucks, and a lot more. This is only the beginning, with plenty of bigger things in the pipeline.
+
+## Something went wrong?
+
+The README in the zip explains the messages you may see. If that doesn't help, [open an issue](../../issues) with:
+
+- what you did and what happened
+- your launcher and VISE versions
+- the file `vise.log`, from the folder with `vise_core.dll`. Copy it before you start the game again, because each start replaces it. It can contain your Windows user name, so replace that first if you don't want it public.
+
+If a message says you paid but got no car, or lost a car without being paid, **don't save**. Load your last save instead.
+
+## Remove
+
+Take down your listings, cancel your orders and save. Close the game, then delete `plugins\curbside.asi` and the six files in `scripts` that start with `curbside`. Your settings are in `scripts\.data\curbside.json`, which you can delete too. Cars you bought stay yours.
+
+## Credits
+
+- [PandaMart](https://github.com/Leering/PandaMart) by Leering and contributors: how the game stores cars. The plugin is adapted from it.
+- [Vice All You Can Buy](https://github.com/lucz-dev/ViceAllYouCanBuy): buying cars, car names and the list of standard versions. The plugin is adapted from it.
+- [VISE](https://github.com/letilav0/VISE) by letilav0 and contributors: everything runs on it. The game's sounds and voices, and which picture belongs to which car, come from there too.
+- [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit: part names used to pick plain versions, and research on the pictures, together with afkarxyz.
+
+## License
+
+Copyright (c) 2026 HoodRaticus. GPL-3.0-or-later. The source code, build steps and all licenses are in this repository and in the `source` folder of every release.
+
+Not made or approved by Rockstar Games or Take-Two Interactive. The car pictures are shown from your own game files. None are included.
