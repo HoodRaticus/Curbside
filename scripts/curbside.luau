@@ -8,7 +8,7 @@
 -- meet the buyer at a spot on the map and are paid in cash or by BuckMe, or you sell
 -- without a meeting for a bit less.
 -- Buyers at a meeting are honest, haggle, or are sketchy. My Listings shows who it is.
--- Some sketchy buyers are robbers: they pull a gun when you hand the car over. Focus on them and
+-- Some sketchy buyers are robbers: they pull a gun, or a knife, when you hand the car over. Focus on them and
 -- pay (hold Y) or decline (hold Q; both can be changed), pull your own gun or run.
 -- Crash it on the way to the meeting and the buyer complains and pays less.
 -- Wrecks you have in a car bought in a store are kept there too, and lower its price.
@@ -70,7 +70,7 @@ for code = 0x41, 0x5A do
     end
 end
 
-cfg.version = "1.0"
+cfg.version = "1.1"
 local APP = "curbside"
 local ICON = "curbside_icon.png"
 local TILE_RETRY = 10    -- seconds between tries to put the tile on the phone
@@ -116,6 +116,15 @@ cfg.paces = { 2, 1, 0.5 } -- how long buyers take, by the setting
 local SHOT_PAID = 0.03       -- chance that they shoot although you paid
 local SHOT_DECLINED = 0.35   -- and when you decline
 local GUN_FIGHTS = 0.5       -- chance that they shoot when you pull a gun. Otherwise they run
+-- What robbers carry (HoodRaticus: different small arms, a knife is rare). The numbers are places in the plugin's list
+-- (guns.h) and are kept in the save: never change the order. share: of 100 robbers. knife: comes at you instead of shooting.
+cfg.weapons = { [0] = { "Klose K17", share = 25 }, { "Duke 1922", share = 20 }, { "Scorpio Nipper .38", share = 15 },
+    { "Hawk & Little .38", share = 15 }, { "Duke Mustang .357", share = 10 }, { "Switchblade", share = 5, knife = true },
+    { "Hunting Knife", share = 5, knife = true }, { "Wortham W-10", share = 3 }, { "Shrewsbury Hobo", share = 2 } }
+cfg.knife_fights = TESTING and 0.5 or 0.2 -- chance that one with a knife comes at you when you pull a gun
+cfg.knife_declined = TESTING and 0.9 or 0.35 -- and when you decline
+cfg.test_order = { 5, 1, 3, 6, 7, 8, 2, 4, 0 } -- for tests: one after the other, so that all of them are seen
+cfg.tested = 0 -- how many of those have been seen
 -- What the game itself does with Y, the standard key to buy: interact_lockon_y, context_y
 local BUY_CONTROLS = { 0x09A92B8B, 0xD51B784F }
 local KEY_FOCUS = 0x02       -- right mouse button. Only asked if the game can't tell who you focus on
@@ -410,8 +419,16 @@ local function read_book(text)
             if n.slot and n.state and n.left and n.luck and n.face and n.friend and n.cash and n.wrecks and n.worn then
                 n.item, n.id, n.model, n.name = f[11], f[12], f[13], f[14]
                 n.listing = f[15] -- only for a car that was bought used
+                n.guns = 0 -- as in 1.0, unless a line below says otherwise
                 n.retry, n.ready = clock + AFTER_LOAD, true
                 table.insert(book.thefts, n)
+            end
+        elseif f[1] == "K" and f[3] then -- what the robbers of a stolen car carry. Apart from its line, so 1.0 can still read that
+            local slot, guns = tonumber(f[2]), tonumber(f[3])
+            for _, t in ipairs(book.thefts) do
+                if t.slot == slot and guns and cfg.weapons[guns % 16] and cfg.weapons[guns // 16] then
+                    t.guns = guns
+                end
             end
         end
     end
@@ -480,6 +497,9 @@ local function write_book()
         save_parts(t)
         table.insert(out, string.format("T;%d;%d;%d;%d;%d;%d;%d;%d;%d;%s;%s;%s;%s", t.slot, t.state, math.max(0, math.ceil(t.left)),
             t.luck, t.face, t.friend, t.cash, t.wrecks, t.worn, t.item, t.id, t.model, t.name) .. (t.listing and ";" .. t.listing or ""))
+        if t.guns ~= 0 then
+            table.insert(out, "K;" .. t.slot .. ";" .. t.guns)
+        end
     end
     local ok, done, why = pcall(vise.gameui.save_set, BOOK, book_seen, table.concat(out, "\n"))
     if not (ok and done) then
@@ -621,6 +641,20 @@ function pins.place()
         say("map: " .. made .. " of " .. #pins.list .. " dealers marked" .. (failed and ", " .. string.sub(failed, 1, 100) or ""))
     end
     return failed ~= nil
+end
+
+-- Our own marks for a buyer or a stolen car. The game calls them all "Objective".
+function pins.name(id, words)
+    if type(id) ~= "number" or id == 0 or type(vise.gameui) ~= "table" or type(vise.gameui.text_key) ~= "function" then
+        return
+    end
+    if pins.words[words] == nil then -- each text once
+        local got, key = pcall(vise.gameui.text_key, words)
+        pins.words[words] = got and type(key) == "number" and key or nil
+    end
+    if pins.words[words] then
+        pcall(vise.native.call, "MAP::_BLIP_SET_TEXT_BY_HASH", "i32,u32->", id, pins.words[words])
+    end
 end
 
 function pins.watch()
@@ -834,6 +868,29 @@ local function is_robber(a)
     return a.kind == SKETCHY and about(a, 12, 100) < cfg.odds[cfg.rob]
 end
 
+-- n: 0 to 99
+function cfg.weapon(n)
+    for i = 0, #cfg.weapons do
+        n = n - cfg.weapons[i].share
+        if n < 0 then
+            return i
+        end
+    end
+    return 0
+end
+
+-- Settled with the buyer as well. For tests: the next one in the list.
+function cfg.robber_weapon(a)
+    if not TESTING then
+        return cfg.weapon(about(a, 13, 100))
+    end
+    local w = cfg.test_order[cfg.tested % #cfg.test_order + 1]
+    cfg.tested = cfg.tested + 1
+    say("test: robber " .. cfg.tested .. " carries " .. cfg.weapons[w][1])
+    cfg.save()
+    return w
+end
+
 -- Where this buyer wants to meet: 2 alley, 1 parking lot, 0 street. The plugin takes the next best if there is none.
 local function meets_where(a)
     if a.seed == nil then -- an ad without a known buyer
@@ -951,9 +1008,11 @@ local function hand_over(a, pay)
     hush(a.item, true)
     if write_book() then
         local rob = pay and is_robber(a)
+        local weapon = rob and cfg.robber_weapon(a) or 0
+        a.weapon = weapon
         local line = string.format("%s|%s|%d|%d", rob and "rob" or pay and "hand" or "quick", a.item, a.ask, a.claims)
         send_deal(line .. (pay == "cash" and "|1" or pay and "|0" or "")
-            .. (rob and (math.random() < GUN_FIGHTS and "|1" or "|0") or ""), a.name, nil, a)
+            .. (rob and (math.random() < (cfg.weapons[weapon].knife and cfg.knife_fights or GUN_FIGHTS) and "|1|" or "|0|") .. weapon or ""), a.name, nil, a)
     else
         table.insert(book.ads, at, a)
         tell("Your save can't be written now. Try again in a moment.")
@@ -1017,6 +1076,7 @@ vise.events.on("dealership7.meet", function(m)
     end
     if m.state == "set" then
         meeting = m.item
+        pins.name(m.mark, "Car buyer: " .. a.name)
         in_car, came_in = 0, 0
         hush(a.item)
         tell("Your meeting spot is on the map.", a.item)
@@ -1033,12 +1093,12 @@ vise.events.on("dealership7.meet", function(m)
         tell(m.text == "up" and "Your buyer is on a floor above you." or "Your buyer is on a floor below you.", a.item)
     elseif m.state == "here" then
         hush(a.item)
-        tell("Your buyer is here. Pull over and get out. Then open My Listings.", a.item)
+        tell("Your buyer is here. Pull over and get out. Then open Curbside.", a.item)
     elseif m.state == "hello" then
         talk_down(a)
     elseif m.state == "alone" then
         hush(a.item)
-        tell("This is the spot. Pull over and get out. Then open My Listings.", a.item)
+        tell("This is the spot. Pull over and get out. Then open Curbside.", a.item)
         if a.was then
             tell("The offer is now " .. money(a.ask) .. ".", a.item)
         end
@@ -1513,11 +1573,16 @@ local function stolen_car(r, name)
     if not book_ok or slot == nil or not (found or tracked and #book.thefts < THEFTS_LIMIT) then
         return nil, tracked
     end
+    local weapon = tonumber(tostring(r.weapon), 16) or 0
+    weapon = cfg.weapons[weapon] and weapon or 0
     local t = { slot = slot, state = HIDING, left = HUNT_WAIT[1] + math.random() * (HUNT_WAIT[2] - HUNT_WAIT[1]),
         luck = (found and 1 or 0) + (tracked and 2 or 0), -- who the robber is, and what they wear: one number in the save, face + 8 * outfit
         face = (tonumber(tostring(r.face), 16) or 0) + 8 * (tonumber(tostring(r.outfit), 16) or 0),
-        friend = math.random() < TWO_THIEVES and 1 or 0, cash = math.floor(tonumber(r.sum) or 0), wrecks = 0, worn = 0,
+        friend = math.random() < TWO_THIEVES and 1 or 0, guns = weapon, cash = math.floor(tonumber(r.sum) or 0), wrecks = 0, worn = 0,
         item = r.item, id = tostring(r.id), model = tostring(r.model), name = name, parts = tostring(r.parts or ""), retry = 0 }
+    if t.friend == 1 then
+        t.guns = weapon + 16 * cfg.weapon(math.floor(math.random() * 100))
+    end
     for _, w in ipairs(book.wrecks) do
         if w.item == r.item then
             t.wrecks = w.count
@@ -1533,7 +1598,7 @@ end
 
 local function ask_hunt(t)
     t.retry = clock + HUNT_RETRY
-    vise.events.emit("dealership7.ask", string.format("hunt|%s|%s|%x|%x|%x|%d|%s", t.item, t.model, t.face % 8, t.face // 8, t.friend, t.cash, t.parts))
+    vise.events.emit("dealership7.ask", string.format("hunt|%s|%s|%x|%x|%x|%x|%d|%s", t.item, t.model, t.face % 8, t.face // 8, t.friend, t.guns, t.cash, t.parts))
 end
 
 local function give_up(t)
@@ -1733,6 +1798,9 @@ vise.events.on("dealership7.hunt", function(h)
         end
         return
     end
+    if h.state == "set" or h.state == "away" then
+        pins.name(h.mark, "Stolen car: " .. t.name)
+    end
     if h.state == "set" then
         if not t.marked or t.again then
             hush(t.item)
@@ -1833,11 +1901,12 @@ function cfg.load()
     cfg.speed = cfg.paces[kept.speed] and kept.speed or cfg.speed
     cfg.rob = cfg.odds[kept.rob] and kept.rob or cfg.rob
     cfg.icons = kept.icons ~= false
+    cfg.tested = TESTING and tonumber(kept.tested) or 0
 end
 
 function cfg.save()
     local ok, why = pcall(function()
-        vise.storage.set("settings", { open = cfg.open, yes = cfg.yes, no = cfg.no, speed = cfg.speed, rob = cfg.rob, icons = cfg.icons })
+        vise.storage.set("settings", { open = cfg.open, yes = cfg.yes, no = cfg.no, speed = cfg.speed, rob = cfg.rob, icons = cfg.icons, tested = TESTING and cfg.tested or nil })
     end)
     say(string.format("settings: keys %x %x %x, speed %d, robberies %d, icons %s%s", cfg.open, cfg.yes, cfg.no, cfg.speed, cfg.rob,
         tostring(cfg.icons), ok and "" or ". NOT kept: " .. string.sub(tostring(why), 1, 100)))
@@ -1982,6 +2051,55 @@ function cfg.gear(page)
     return page
 end
 
+-- Next to the buyer the app opens on the page of that car, on the row that sells it (HoodRaticus). Back goes to My Listings.
+function cfg.to_the_deal(first, listings)
+    for i, row in ipairs(listings.rows) do
+        if row.id == "ad" .. meeting then
+            listings.parent = first
+            first.selected = 4
+            UI.replace(first, listings)
+            listings.selected = i
+            row.on_select(listings, row)
+            local page = cfg.deal_page
+            for k, r in ipairs(page and page.rows or {}) do
+                if r.id == "handcash" then
+                    page.selected = k
+                end
+            end
+            return
+        end
+    end
+end
+
+-- What you can only read comes first, what you can pick is together below it (HoodRaticus).
+local function facts_first(rows)
+    local facts, picks = {}, {}
+    for _, row in ipairs(rows) do
+        table.insert(row.on_select and picks or facts, row)
+    end
+    table.move(picks, 1, #picks, #facts + 1, facts)
+    return facts
+end
+
+-- Under Sell a Car and in My Listings (HoodRaticus).
+local function gps_row(rows, list, id, name)
+    if book.gps[id] then
+        table.insert(rows, UI.info("GPS tracker", "Fitted"))
+    elseif book_ok then
+        table.insert(rows, UI.action("Fit a GPS tracker", function()
+            if list.bank < GPS_PRICE then
+                explain("A tracker costs " .. money(GPS_PRICE) .. " and you have " .. money(list.bank) .. " in the bank.")
+                return
+            end
+            confirm("Fit a GPS tracker?", money(GPS_PRICE) .. " comes out of your bank account. If the " .. name
+                .. " is stolen, the tracker finds it about " .. math.floor(GPS_FINDS * 100 + 0.5)
+                .. "% of the time. It works for one theft.", "Buy", function()
+                    send_deal("gps|" .. id, name)
+                end)
+        end, { id = "gps", badge = money(GPS_PRICE) }))
+    end
+end
+
 local function show_store(list)
     local new, used, sell, orders, ads, by_item, ids = {}, {}, {}, {}, {}, {}, {}
     photos.missing, photos.broken, photos.tries = { none = true }, false, 0
@@ -2046,22 +2164,8 @@ local function show_store(list)
                         send_deal(string.format("sell|%s|%d", id, price), name)
                     end)
             end, { id = "sell", badge = parked and "In a garage" or money(price) }))
-            if book.gps[id] then
-                table.insert(rows, UI.info("GPS tracker", "Fitted"))
-            elseif book_ok then
-                table.insert(rows, UI.action("Fit a GPS tracker", function()
-                    if list.bank < GPS_PRICE then
-                        explain("A tracker costs " .. money(GPS_PRICE) .. " and you have " .. money(list.bank) .. " in the bank.")
-                        return
-                    end
-                    confirm("Fit a GPS tracker?", money(GPS_PRICE) .. " comes out of your bank account. If the " .. name
-                        .. " is stolen, the tracker finds it about " .. math.floor(GPS_FINDS * 100 + 0.5)
-                        .. "% of the time. It works for one theft.", "Buy", function()
-                            send_deal("gps|" .. id, name)
-                        end)
-                end, { id = "gps", badge = money(GPS_PRICE) }))
-            end
-            local page = photos.on(menu(name, rows, { footer = "Bank: " .. money(list.bank) }), pictured)
+            gps_row(rows, list, id, name)
+            local page = photos.on(menu(name, facts_first(rows), { footer = "Bank: " .. money(list.bank) }), pictured)
             page.parent = from
             UI.replace(from, page)
         end, { id = id, badge = money(price), car = pictured }))
@@ -2176,6 +2280,9 @@ local function show_store(list)
                     ad_page(here, list, car)
                 end, { id = "change" }))
             end
+            if meeting ~= a.item and car then -- at the meeting all 8 rows can be in use
+                gps_row(rows, list, a.item, a.name)
+            end
             table.insert(rows, UI.action(a.full and "Send them away" or a.was and "Keep the car" or "Take it down", function()
                 todo = function()
                     UI.close_all()
@@ -2188,9 +2295,10 @@ local function show_store(list)
                     tell("Ad taken down: " .. a.name)
                 end
             end, { id = "down" }))
-            local page = photos.on(menu(a.name, rows, { footer = "Bank: " .. money(list.bank) }), pictured)
+            local page = photos.on(menu(a.name, facts_first(rows), { footer = "Bank: " .. money(list.bank) }), pictured)
             page.parent = from
             UI.replace(from, page)
+            cfg.deal_page = page
         end, { id = "ad" .. a.item, badge = status, car = pictured }))
     end
     local stolen = stolen_rows()
@@ -2218,8 +2326,12 @@ local function show_store(list)
         table.insert(main, page("Stolen Cars", stolen))
     end
     table.insert(main, UI.submenu("Settings", cfg.page()))
-    cfg.gear(menu("Curbside", main, { footer = "Bank: " .. money(list.bank) })):open()
+    local first = cfg.gear(menu("Curbside", main, { footer = "Bank: " .. money(list.bank) }))
+    first:open()
     claim(true)
+    if list.here and meeting ~= nil then
+        cfg.to_the_deal(first, main[4].menu)
+    end
 end
 
 -- Yesterday's sold listings are no use any more.
@@ -2311,7 +2423,8 @@ end
 -- Your answer to the robber. Not answering is declining.
 local function answer_robber(pays)
     robbed.until_ = nil
-    local shot = math.random() < (pays and SHOT_PAID or SHOT_DECLINED)
+    local knife = cfg.weapons[robbed.ad.weapon or 0].knife
+    local shot = math.random() < (pays and SHOT_PAID or knife and cfg.knife_declined or SHOT_DECLINED)
     say(pays and "you pay the robber" or "you decline")
     vise.events.emit("dealership7.ask", (pays and "pay|" or "refuse|") .. (shot and "1" or "0"))
 end
@@ -2469,7 +2582,7 @@ vise.events.on("dealership7.rob", function(r)
     end
     robbed.until_ = nil
     if r.state == "shoot" then
-        shout("They shoot at you!")
+        shout(r.text == "knife" and "They come at you with a knife!" or "They shoot at you!")
     elseif r.state == "leaves" then
         shout("\"Idiot.\" They take your car!")
         tell("Stop them and you keep it.")

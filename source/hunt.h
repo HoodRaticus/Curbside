@@ -41,7 +41,7 @@
 #define HUNT_REFUSALS   40
 
 typedef struct {
-    int made, tries, fights, attacks, armed, runs;
+    int made, tries, fights, attacks, armed, runs, weapon;
     enum { NOT_YET, ASKED, THERE, BEATEN } state;
     uint32_t request;
     double time, down, quiet, blind, ran;
@@ -49,7 +49,7 @@ typedef struct {
     uint64_t ped[2];
 } Thug;
 
-typedef struct { uint32_t a, b, outfit; uint64_t model; int face, friends; int64_t cash; Outfit look; } Stolen;
+typedef struct { uint32_t a, b, outfit; uint64_t model; int face, friends, weapons[2]; int64_t cash; Outfit look; } Stolen;
 
 static struct {
     enum { NO_HUNT, MARKED, CAR_COMING, THUGS_COMING, GUARDED, FIGHT, FREE_CAR, DRIVEN, LEFT_IT } stage;
@@ -196,14 +196,10 @@ static void ask_thug(int i)
 /* After the robber has their clothes on, so those can't cost them the gun. */
 static void give_gun(Thug *t)
 {
-    vise_native_ctx_v1 c = {0};
     t->armed = 1;
-    c.arg_count = 4;
-    c.args[0] = t->ped[0];
-    c.args[1] = t->ped[1];
-    c.args[2] = PISTOL;
-    c.args[3] = 1;
-    if (!look_up(GIVE_ITEM, &c) || (int32_t)c.returns[0] != 1) say(VISE_LOG_ERROR, "HUNT the game would not give one of them a gun");
+    if (give_weapon(t->ped, t->weapon)) hunt_say("one of them gets: ", -1, WEAPONS[t->weapon].name);
+    else say(VISE_LOG_ERROR, "HUNT the game would not give one of them a gun");
+    if (WEAPONS[t->weapon].knife) brave(t->ped, 1);
     failed = 0;
 }
 
@@ -226,13 +222,7 @@ static void arm_thug(Thug *t)
 
 static void thug_attacks(Thug *t, const uint64_t me[2])
 {
-    vise_native_ctx_v1 c = {0};
-    c.arg_count = 8;
-    c.args[0] = t->ped[0];
-    c.args[1] = t->ped[1];
-    c.args[2] = PISTOL;
-    c.args[3] = 1;
-    look_up(HOLD_WEAPON, &c);
+    hold_weapon(t->ped, t->weapon);
     tell_two(FIGHT_PED, t->ped, me, 4, 0, 16, 0, 0);
     tell_entity(KEEP_TASK, t->ped, 1, 1, 0, 0);
     t->attacks++;
@@ -417,6 +407,7 @@ static void start_hunt(void)
         static const Thug nobody;
         hunt.thugs[i] = nobody;
         hunt.thugs[i].made = i <= hunt.what.friends;
+        hunt.thugs[i].weapon = hunt.what.weapons[i];
     }
     hunt.blip = mark_place(hunt.spot);
     hunt.routed = 1;
@@ -604,7 +595,18 @@ static void fight_step(const uint64_t me[2], double dt)
         c.arg_count = 4;
         for (int k = 0; k < 2; k++) { c.args[k] = t->ped[k]; c.args[2 + k] = me[k]; }
         int fights = look_up(IN_COMBAT, &c) && (c.returns[0] & 0xff);
-        if (fights && !t->fights) { t->fights = 1; t->quiet = 0; continue; }
+        if (fights && !t->fights) {
+            t->fights = 1;
+            t->quiet = 0;
+            if (WEAPONS[t->weapon].knife) hunt_say("one of them comes at you with a knife: ", i + 1, "");
+            continue;
+        }
+        float at[4], mine[4];
+        if (fights && WEAPONS[t->weapon].knife && place_of(t->ped, at) && place_of(me, mine) && meters_between(at, mine) <= KNIFE_REACH) {
+            t->quiet = 0;
+            t->attacks = 0;
+            continue;
+        }
         if (t->attacks < HUNT_ATTACKS) { thug_attacks(t, me); continue; }
         hunt_say("would not fight any more, so they run: ", i + 1, ""); /* never a hunt that can't end */
         tell_two(FLEE_PED, t->ped, me, 2, 0, 0, 0, 0);

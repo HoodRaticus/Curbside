@@ -12,8 +12,8 @@
  *   meet|item|item|place     mark a meeting spot (place: 0 street, 1 lot, 2 alley), answered by "dealership7.meet"
  *   unmeet                   the meeting is off
  *   hand|item|item|price|claims|cash   hand the car to the buyer at the meeting (cash: 0 or 1)
- *   rob|item|item|price|claims|cash|fights   the same, but the buyer is a robber (fights: 1 if they shoot
- *                            when you pull a gun, 0 if they run)
+ *   rob|item|item|price|claims|cash|fights|weapon   the same, but the buyer is a robber (fights: 1 if they shoot
+ *                            when you pull a gun, 0 if they run. weapon: which one, see guns.h)
  *   pay|shoots, refuse|shoots   the player's answer to the robber (shoots: 0 or 1)
  *   take|item|item           the script agrees that the robber got away with the car
  * "dealership7.rob" says how a robbery goes: gun (with the sum), focus (2: on the robber, 1: only facing them, 0: not), paid, shoot, leaves, ran, flees, kept, down
@@ -22,7 +22,8 @@
  * "dealership7.meet" says how a meeting goes: set, none, here, hello (you are next to the buyer), alone, angry (the car was
  * crashed on the way) or lost.
  *   gps|item|item            buy a GPS tracker for a car, answered by "dealership7.result"
- *   hunt|item|item|model|model|face|outfit|friends|cash|parts   a stolen car was found: mark it on the map (hunt.h)
+ *   hunt|item|item|model|model|face|outfit|friends|weapons|cash|parts   a stolen car was found: mark it on the map (hunt.h)
+ *                            (weapons: the robber's + 16 * the friend's, see guns.h)
  *   unhunt                   it is no longer looked for
  *   back|model               the player got it back: put it in the garage, answered by "dealership7.result"
  *   dress|item|item|parts    that car still has to get the look of the stolen one (look.h)
@@ -40,7 +41,7 @@
 
 static char reply[32768];
 static size_t reply_len;
-static struct { char kind; uint32_t a, b; int64_t price; int claims, cash, fights; } wanted;
+static struct { char kind; uint32_t a, b; int64_t price; int claims, cash, fights, weapon; } wanted;
 static signed char supplied[COUNT(PRICES)]; /* 1 yes, 0 no */
 static int supply_known;
 
@@ -116,6 +117,8 @@ static void send_rob(const char *state, int64_t sum, int can, const char *text)
         put_hex((uint32_t)rob.face);
         put("\",\"outfit\":\"");
         put_hex(rob.outfit);
+        put("\",\"weapon\":\"");
+        put_hex((uint32_t)rob.weapon); /* not always the one asked for */
         put("\",\"parts\":\"");
         for (int i = 0; i < rob.look.n; i++) put_hex(rob.look.parts[i]);
     }
@@ -213,6 +216,8 @@ static void send_hunt(const char *state, const char *text, int meters)
     put(text);
     put("\",\"meters\":");
     put_number(meters);
+    put(",\"mark\":"); /* on the map: the script gives it a name */
+    put_number(hunt.blip);
     put("}");
     emit("dealership7.hunt");
 }
@@ -266,6 +271,8 @@ static void send_meet(const char *state, const char *text, int meters)
     put(text);
     put("\",\"meters\":");
     put_number(meters);
+    put(",\"mark\":");
+    put_number(meet.blip);
     put("}");
     emit("dealership7.meet");
 }
@@ -337,7 +344,11 @@ static void send_list(void)
         emit("dealership7.list");
         return;
     }
-    put("{\"bank\":");
+    float me[4];
+    int before_us = failed;
+    int here = meet.on && meet.told && player_place(me) && meters_between(me, meet.spot) <= ARRIVED;
+    failed = before_us;
+    put(here ? "{\"here\":true,\"bank\":" : "{\"bank\":"); /* here: at the buyer, so the app opens on that car */
     put_number(bank);
     put(",\"day\":");
     put_number(day);
@@ -457,9 +468,9 @@ static int parts_field(const char **at, const char *end, Outfit *out)
 static int read_hunt(const char **p, const char *end)
 {
     static Stolen s;
-    uint64_t v[8];
-    for (int i = 0; i < 7; i++) if (!field(p, end, 16, &v[i]) || v[i] >> 32) return 0;
-    if (!field(p, end, 10, &v[7]) || v[4] >= COUNT(BUYERS) || v[6] > 1 || v[7] > MOST_SUM || !(v[2] | v[3])) return 0;
+    uint64_t v[9];
+    for (int i = 0; i < 8; i++) if (!field(p, end, 16, &v[i]) || v[i] >> 32) return 0;
+    if (!field(p, end, 10, &v[8]) || v[4] >= COUNT(BUYERS) || v[6] > 1 || v[7] > 255 || v[7] % 16 >= COUNT(WEAPONS) || v[7] / 16 >= COUNT(WEAPONS) || v[8] > MOST_SUM || !(v[2] | v[3])) return 0;
     if (!parts_field(p, end, &s.look)) return 0;
     s.a = (uint32_t)v[0];
     s.b = (uint32_t)v[1];
@@ -467,7 +478,9 @@ static int read_hunt(const char **p, const char *end)
     s.face = (int)v[4];
     s.outfit = (uint32_t)v[5];
     s.friends = (int)v[6];
-    s.cash = (int64_t)v[7];
+    s.weapons[0] = (int)v[7] % 16;
+    s.weapons[1] = (int)v[7] / 16;
+    s.cash = (int64_t)v[8];
     hunt_ask = s;
     return 1;
 }
@@ -478,7 +491,7 @@ static void VISE_CALL on_ask(void *user, vise_str_view_t name, vise_str_view_t t
     (void)user; (void)name;
     if (!text.data || text.len < 3 || text.data[0] != '"' || text.data[text.len - 1] != '"') return;
     const char *p = text.data + 1, *end = text.data + text.len - 1;
-    uint64_t a = 0, b = 0, price = 0, worn = 0, claims = 0, fights = 0;
+    uint64_t a = 0, b = 0, price = 0, worn = 0, claims = 0, fights = 0, weapon = 0;
     char kind = 0;
     static Outfit dressed;
     if (starts(&p, end, "list")) kind = 'l';
@@ -497,7 +510,7 @@ static void VISE_CALL on_ask(void *user, vise_str_view_t name, vise_str_view_t t
              && field(&p, end, 10, &claims) && claims < 4 && field(&p, end, 10, &worn) && worn < 2) kind = 'h';
     else if (starts(&p, end, "rob") && field(&p, end, 16, &a) && field(&p, end, 16, &b) && field(&p, end, 10, &price)
              && field(&p, end, 10, &claims) && claims < 4 && field(&p, end, 10, &worn) && worn < 2
-             && field(&p, end, 10, &fights) && fights < 2) kind = 'r';
+             && field(&p, end, 10, &fights) && fights < 2 && field(&p, end, 10, &weapon) && weapon < COUNT(WEAPONS)) kind = 'r';
     else if (starts(&p, end, "take") && field(&p, end, 16, &a) && field(&p, end, 16, &b)) kind = 't';
     else if (starts(&p, end, "pay") && field(&p, end, 10, &a) && a < 2) kind = 'y';
     else if (starts(&p, end, "refuse") && field(&p, end, 10, &a) && a < 2) kind = 'n';
@@ -541,6 +554,7 @@ static void VISE_CALL on_ask(void *user, vise_str_view_t name, vise_str_view_t t
     wanted.claims = (int)claims;
     wanted.cash = (int)worn;
     wanted.fights = (int)fights;
+    wanted.weapon = (int)weapon;
 }
 
 static void store_tick(void)
@@ -562,7 +576,7 @@ static void store_tick(void)
     }
     if (step != IDLE) { send_result(0, "Still finishing the last deal. Try again in a moment", 0); return; }
     if (kind == 'm') { start_meet(wanted.a, wanted.b, (int)wanted.price); return; }
-    if (kind == 'r') { start_rob(wanted.a, wanted.b, wanted.price, wanted.claims, wanted.cash, wanted.fights); return; }
+    if (kind == 'r') { start_rob(wanted.a, wanted.b, wanted.price, wanted.claims, wanted.cash, wanted.fights, wanted.weapon); return; }
     if (kind == 'g') { start_gps(wanted.a, wanted.b); return; }
     if (kind == 'a') { start_back(price_of(wanted.a)); return; }
     if (kind == 'b') start_buy(check_new(wanted.a, wanted.price), wanted.price);

@@ -1,8 +1,8 @@
 /* A robbery (test 14): the buyer pulls a gun when the player goes to hand the car over.
  *
  * The script decides who is a robber and rolls every chance. This part only plays it: the
- * buyer gets a pistol and holds the player up. Then one of these:
- * - paid or refused: they shoot, or take the car and go
+ * buyer gets a gun or a knife (guns.h) and holds the player up. Then one of these:
+ * - paid or refused: they shoot (or use the knife), or take the car and go
  * - the player pulls a gun: they shoot, or run away without the car
  * - the player runs: they take the car. Getting into the car makes them shoot
  * Pulled out of the car, they shoot or run. Cash you paid stays on them until you loot them.
@@ -11,11 +11,8 @@
  * after the script has confirmed that no other save was loaded in the meantime.
  *
  * No game calls without a robbery, and about four looks a second during one.
- * How to give a person a gun comes from the VISE project. Included by plugin.c after remove.h.
+ * How to give a person a gun comes from the VISE project. Included by plugin.c after guns.h.
  */
-#define GIVE_ITEM      0x5649534547495631ull /* VISE::_GIVE_ITEM_TO_PED. Slow, so asked once */
-#define HAS_WEAPON     0x770BD74372134FD0ull
-#define HOLD_WEAPON    0xAB6883F352096D4Dull /* SET_CURRENT_PED_WEAPON */
 #define WALK_AIMING    0x2CADEF1668B9A779ull /* TASK_GO_TO_ENTITY_WHILE_AIMING_AT_ENTITY */
 #define FORCE_AIM      0x5B0D5C1759968CECull
 #define IS_AIMING      0x4A3021953243129Dull
@@ -27,9 +24,7 @@
 #define IN_COMBAT      0x9959D871B7A60E03ull
 #define FLEE_PED       0x9202831602BAE8A5ull
 #define SET_ACCURACY   0xE2B62149851047A3ull
-#define SET_FIGHTING   0xF86A1FE660886B8Cull
 #define IS_LOOTED      0xFD17A8A9721BE166ull /* _IS_ENTITY_FULLY_LOOTED, set by the game when you search them */
-#define PISTOL         0x5875B5DCu
 
 #define GUN_SECONDS    4.0
 #define AIM_SECONDS    2.5   /* between tries to make them aim */
@@ -49,12 +44,13 @@
 #define MOST_SUM       2000
 
 static struct {
-    int on, focus, fights, armed, nearest, tries, aimed, fired, fell, claims, cash;
+    int on, focus, fights, armed, nearest, tries, close, aimed, fired, fell, claims, cash;
     enum { GETS_GUN, HOLDS_UP, SHOOTS, TAKES_CAR, IS_AWAY, STEALS } stage;
     double time, wait, step;
     uint32_t a, b;
     int64_t price, sum, paid;
     uint32_t outfit; /* what they wear, see clothes.h */
+    int weapon;  /* in WEAPONS */
     int face;    /* who it is, and what the car looks like: for getting it back, see hunt.h */
     Outfit look;
     Body car;
@@ -130,15 +126,19 @@ static void take_aim(const uint64_t me[2])
     rob.step = 0;
 }
 
-static void draw_gun(void)
+static void draw_gun(void) { hold_weapon(rob.ped, rob.weapon); }
+
+/* A knife can't be aimed: they come up to you with it, and stay there. */
+static void threaten(const uint64_t me[2], int away)
 {
-    vise_native_ctx_v1 c = {0};
-    c.arg_count = 8;
-    c.args[0] = rob.ped[0];
-    c.args[1] = rob.ped[1];
-    c.args[2] = PISTOL;
-    c.args[3] = 1; /* at once */
-    look_up(HOLD_WEAPON, &c);
+    rob.step = 0;
+    if (away >= 0 && away <= KNIFE_REACH) {
+        if (!rob.close) { tell_two(FACE_ENTITY, rob.ped, me, 4, 0xffffffffu, 0, 0, 0); rob_line("they stand in front of you with the knife", -1, ""); }
+        rob.close = 1;
+        return;
+    }
+    rob.close = 0;
+    tell_two(GO_TO_THEM, rob.ped, me, 3, 0xffffffffu, bits(2), bits(1), 0); /* walks */
 }
 
 static void lower_gun(void)
@@ -211,6 +211,7 @@ static void run_off(const char *state)
     rob.on = 0;
     if (exists(rob.ped)) {
         lower_gun();
+        if (WEAPONS[rob.weapon].knife) brave(rob.ped, 0);
         if (player_ped(me)) tell_two(FLEE_PED, rob.ped, me, 2, 0, 0, 0, 0);
         send_off(rob.ped, 1);
     }
@@ -233,6 +234,10 @@ static void robber_down(void)
 static void attack(const uint64_t me[2])
 {
     draw_gun(); /* it is put away in a car */
+    if (WEAPONS[rob.weapon].knife) {
+        brave(rob.ped, 1);
+        tell_entity(COMBAT_MOVE, rob.ped, 1, 2, 0, 0); /* comes closer */
+    }
     tell_two(FIGHT_PED, rob.ped, me, 4, 0, 16, 0, 0);
     tell_entity(KEEP_TASK, rob.ped, 1, 1, 0, 0);
     rob.tries++;
@@ -247,8 +252,9 @@ static void start_fight(const char *state)
     if (player_ped(me)) attack(me);
     rob.stage = SHOOTS;
     rob.time = 0;
-    rob_line("they shoot: ", -1, state);
-    send_rob(state, 0, 0, "");
+    int knife = WEAPONS[rob.weapon].knife;
+    rob_line(knife ? "they come at you with the knife: " : "they shoot: ", -1, state);
+    send_rob(state, 0, 0, knife ? "knife" : "");
 }
 
 /* Into the car and off, with the same steps as a buyer who paid. */
@@ -257,6 +263,7 @@ static void take_car(const char *state)
     if (!same_body(&rob.car)) { if (!failed) run_off("kept"); return; }
     if (leaving.on) leave_alone_now("LEAVE the last buyer was still around, handed to the game", 0);
     lower_gun();
+    if (WEAPONS[rob.weapon].knife) brave(rob.ped, 0);
     leaving.car = rob.car;
     leaving.ped[0] = rob.ped[0];
     leaving.ped[1] = rob.ped[1];
@@ -300,9 +307,15 @@ static void rob_finished(int ok, const char *text)
     send_rob(ok ? "gone" : "failed", ok ? rob.paid : 0, 0, text);
 }
 
+static void reach(void)
+{
+    if (give_weapon(rob.ped, rob.weapon)) rob_line("the buyer reaches for: ", -1, WEAPONS[rob.weapon].name);
+    else say(VISE_LOG_ERROR, "ROB the game would not give them a gun");
+}
+
 /* The player confirmed the deal with a robber. Everything a sale needs is checked first, so the
  * gun only comes out when the car really could change hands. */
-static void start_rob(uint32_t a, uint32_t b, int64_t price, int claims, int cash, int fights)
+static void start_rob(uint32_t a, uint32_t b, int64_t price, int claims, int cash, int fights, int weapon)
 {
     if (meet.state != STANDING) { start_sell(a, b, price, claims, 1, cash); return; } /* nobody there to rob you */
     charged = 0;
@@ -317,6 +330,7 @@ static void start_rob(uint32_t a, uint32_t b, int64_t price, int claims, int cas
     rob.claims = claims;
     rob.cash = cash;
     rob.fights = fights;
+    rob.weapon = weapon;
     rob.paid = 0;
     rob.car = body;
     rob.face = meet.face;
@@ -325,15 +339,7 @@ static void start_rob(uint32_t a, uint32_t b, int64_t price, int claims, int cas
     rob.ped[1] = meet.buyer[1];
     rob.outfit = outfit_of(rob.ped);
     __atomic_store_n(&rob_answer, 0, __ATOMIC_RELEASE);
-    vise_native_ctx_v1 c = {0};
-    c.arg_count = 4;
-    c.args[0] = rob.ped[0];
-    c.args[1] = rob.ped[1];
-    c.args[2] = PISTOL;
-    c.args[3] = 1;
-    int given = look_up(GIVE_ITEM, &c) && (int32_t)c.returns[0] == 1;
-    failed = 0;
-    say(given ? VISE_LOG_INFO : VISE_LOG_ERROR, given ? "ROB the buyer reaches for a gun" : "ROB the game would not give them a gun");
+    reach();
 }
 
 /* They have the gun. From here on they are no longer the buyer of the meeting. */
@@ -350,6 +356,7 @@ static void hold_up(void)
     if (loot.on) loot_over("another robber", 1);
     draw_gun();
     tell_entity(SET_ACCURACY, rob.ped, 1, 40, 0, 0);
+    rob.close = 0;
     tell_entity(SET_FIGHTING, rob.ped, 2, 107, 1, 0); /* never reloads for lack of bullets */
     tell_entity(SET_FIGHTING, rob.ped, 2, 8, 0, 0);   /* does not flee by itself */
     rob.armed = (tell_entity(IS_ARMED, me, 1, ANY_GUN, 0, 0) & 0xff) != 0;
@@ -357,7 +364,8 @@ static void hold_up(void)
     rob.stage = HOLDS_UP;
     rob.time = 0;
     rob.tries = rob.aimed = rob.focus = 0;
-    take_aim(me);
+    if (WEAPONS[rob.weapon].knife) threaten(me, rob.nearest);
+    else take_aim(me);
     speak(rob.ped, SAY_TAUNT, SAY_INSULT, "threat");
     rob_line("held up, they want $", (int)rob.sum, rob.armed ? ". You already hold a gun" : "");
     send_rob("gun", rob.sum, carried >= rob.sum, "");
@@ -438,6 +446,10 @@ static void hold_step(const uint64_t me[2], int away)
         rob_line("your focus on them: ", focus, "");
         send_rob("focus", focus, 0, "");
     }
+    if (WEAPONS[rob.weapon].knife) {
+        if (away >= 0 && (rob.step >= AIM_SECONDS || (!rob.close && away <= KNIFE_REACH))) threaten(me, away);
+        return;
+    }
     if (rob.step < AIM_SECONDS || rob.aimed) return;
     if (is_true(IS_AIMING, rob.ped)) {
         rob.aimed = 1;
@@ -453,8 +465,15 @@ static void rob_step(void)
     if (rob.stage == GETS_GUN) {
         if (!meeting_for(rob.a, rob.b) || meet.state != STANDING) { rob.on = 0; finish(0, "Your buyer is gone", "", ""); return; }
         if (!exists(rob.ped) || is_dead(rob.ped)) return; /* buyer_step ends the meeting in a moment */
-        if (tell_entity(HAS_WEAPON, rob.ped, 3, PISTOL, 0, 0) & 0xff) { hold_up(); return; }
+        if (tell_entity(HAS_WEAPON, rob.ped, 3, WEAPONS[rob.weapon].id, 0, 0) & 0xff) { hold_up(); return; }
         if (rob.time < GUN_SECONDS) return;
+        if (rob.weapon) { /* the one that has always worked */
+            rob_line("they did not get it: ", -1, WEAPONS[rob.weapon].name);
+            rob.weapon = 0;
+            rob.time = 0;
+            reach();
+            return;
+        }
         rob.on = 0;
         say(VISE_LOG_ERROR, "ROB no gun, so it is an ordinary sale");
         start_sell(rob.a, rob.b, rob.price, rob.claims, 1, rob.cash);
@@ -494,6 +513,7 @@ static void rob_step(void)
         int was = rob.aimed;
         rob.aimed = look_up(IN_COMBAT, &c) && (c.returns[0] & 0xff);
         if (rob.aimed && !was) { rob_line("they fight, try ", rob.tries, ""); rob.tries = 0; rob.step = 0; }
+        else if (rob.aimed && WEAPONS[rob.weapon].knife && away >= 0 && away <= KNIFE_REACH) rob.step = 0; /* told again, they would stop in mid-stab */
         else if (rob.tries < ATTACK_TRIES || rob.aimed) {
             if (was) say(VISE_LOG_INFO, "ROB no shot for a while, told to fight again");
             attack(me);
