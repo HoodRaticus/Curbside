@@ -21,6 +21,10 @@
  */
 enum { LAST_LISTS = 3, LIST_HEAD = 10, LONGEST_LIST = 16, MOST_PLACES = 128, RECORD_ID = 8, MOST_RECORDS = 8 };
 
+/* Each array starts with an address in the game's own code. Its upper half was 7fff in every recording until 31 December
+ * 2026, when it was 7ff8: Windows picks a new place now and then. Sold cars then kept their icon and their place on the lists. */
+static int code_address(uint32_t upper) { return upper >> 4 == 0x7ff; }
+
 static const struct { int size, serial; } LAST[LAST_LISTS] = {{6, 0}, {4, 3}, {2, 0}}; /* in words */
 
 #define PERSCHAR_OF_PED 0xC2AFEF69CD5E1C47ull /* PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX */
@@ -60,7 +64,7 @@ static uint64_t last_entry(uint64_t at, int kind, uint32_t serial, uint32_t who)
     if (kind == 2 && v[1] != who) return 0;
     for (uint32_t before = 0; before < LONGEST_LIST; before++) {
         if (!safe_read(entry - ((uint64_t)before * (uint64_t)size + LIST_HEAD) * 4, head, sizeof head)) return 0;
-        if (head[1] == 0x7fff && head[2] == head[3] && before < head[2] && head[2] <= LONGEST_LIST
+        if (code_address(head[1]) && head[2] == head[3] && before < head[2] && head[2] <= LONGEST_LIST
             && head[4] == (uint32_t)size * 4 && !head[5]) return entry;
     }
     return 0;

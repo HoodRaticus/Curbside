@@ -22,7 +22,7 @@ typedef struct { uint64_t object, buckets, entries; uint32_t key, slot, size, wi
 static int is_array(uint64_t at, uint32_t size, uint32_t stride)
 {
     uint32_t head[LIST_HEAD];
-    return safe_read(at, head, sizeof head) && head[1] == 0x7fff && head[2] == size && head[3] == size && head[4] == stride && !head[5];
+    return safe_read(at, head, sizeof head) && code_address(head[1]) && head[2] == size && head[3] == size && head[4] == stride && !head[5];
 }
 
 /* Fills in the array the entry at this place is in. key and width have to be set. */

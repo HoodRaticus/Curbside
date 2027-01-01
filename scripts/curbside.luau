@@ -70,7 +70,7 @@ for code = 0x41, 0x5A do
     end
 end
 
-cfg.version = "1.1"
+cfg.version = "1.1.1"
 local APP = "curbside"
 local ICON = "curbside_icon.png"
 local TILE_RETRY = 10    -- seconds between tries to put the tile on the phone
