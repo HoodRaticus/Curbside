@@ -20,7 +20,8 @@ Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain 
 - **Phone app.** New cars, used cars and motorcycles, with the game's own pictures and prices based on the real cars behind them.
 - **11 dealerships on the map.** Stand next to a car that is for sale, see its price and hold **Y** to buy it.
 - **Trade-ins.** Trade your ride for another one, on the phone or on the lot, and only pay the difference. If yours is worth more, the rest goes into your bank account.
-- **Used cars** with mileage, condition and a title. The list changes every night at midnight.
+- **Upgrades count.** Parts from the mod shop raise what a dealer or a private buyer pays. The app lists what each one adds.
+- **Used cars** with mileage, condition and a title. The list changes every night at midnight. A star marks a special edition that comes with upgrades.
 - **Delivery.** Free the next morning, or $250 for a rush delivery that takes about 30 seconds.
 - **Sell your cars and motorcycles.** Take Sell With A Click's money at once, or place an ad and meet a buyer somewhere in the city.
 - **Sell stolen cars.** Register one at Pay 'n' Spray first. Then be honest about the title, or lie and hope nobody checks. Five Finger Autos buys it with no questions asked.
@@ -51,6 +52,7 @@ Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain 
 | Vodka Continued | Tested on 1.1.4 and 1.1.5 with VISE 1.2.2. VISE 1.2.6 should work without issue there too. If you see something different, please [open an issue](https://github.com/HoodRaticus/Curbside/issues). |
 | Larp More Better 0.8 | Tested on 0.8.1 with VISE 1.2.2 |
 | Larp More Better 0.9 | Tested on 0.9.1 with VISE 1.2.2 and 1.2.6 |
+| CNF, Suspect | Should work, not tested. They need VISE and game build 1.0.2.1 too. If you try one, please [tell us how it goes](../../issues). |
 
 ## Install
 
@@ -94,7 +96,10 @@ You can change Numpad +, Y and Q in the app under **Settings**, **Key bindings**
 - To trade one in, park it close by with nobody inside. Dealers don't take stolen vehicles, or one you have an ad for. On the phone a trade-in is always a $250 rush delivery.
 - Only one stolen street car can be for sale at a time.
 - Curbside doesn't deal in buses, aircraft, or police, army and rescue vehicles.
-- Every car comes as a plain version of its model. Rims or trim can differ a little from the one you see on the lot.
+- A new car is the standard edition. Only used cars with a star are special editions.
+- Engine, transmission, suspension and similar upgrades add half of their shop price at a dealer and 65% with a private buyer. Bodywork adds 25% and 35%. Paint, wheels, interior, plates, armor and bulletproof tires add nothing.
+- After a visit to the mod shop, drive the car and get out once, so Curbside sees the new parts.
+- Every other car comes as a plain version of its model. Rims or trim can differ a little from the one you see on the lot.
 - The Voyager has no picture yet, and the Reynolds Kit Car can't be bought.
 - Motorcycles are always new. There are none on the used car list or at the dealerships.
 - The translations were made by machine. If something sounds wrong in your language, please [open an issue](../../issues). Each language is one text file in `scripts/lib`.
@@ -121,7 +126,7 @@ Take down your listings, cancel your orders and save. Close the game, then delet
 - [PandaMart](https://github.com/Leering/PandaMart) by Leering and contributors: how the game stores cars. The plugin is adapted from it.
 - [Vice All You Can Buy](https://github.com/lucz-dev/ViceAllYouCanBuy): buying cars, car names and the list of standard versions. The plugin is adapted from it.
 - [VISE](https://github.com/letilav0/VISE) by letilav0 and contributors: everything runs on it. The game's sounds and voices, and which picture belongs to which car, come from there too.
-- [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit: part names used to pick plain versions, the list of vehicle kinds, and research on the pictures, together with afkarxyz.
+- [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit: part names used to pick plain versions and to tell upgrades apart, the list of vehicle kinds, and research on the pictures, together with afkarxyz.
 
 ## License
 

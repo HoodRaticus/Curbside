@@ -37,12 +37,16 @@
  *   wreck|item|item|count    how many wrecks a car has on record
  * "dealership7.wreck" is sent when a car gets one more.
  *   title|item|item|n        what is wrong with its title: 1 stolen off the street, 2 a buyer caught the lie, 3 both
+ *   extra|item|item|body|body|n|parts   the upgrades a car was last seen with (upgrades.h): dollars of bodywork now and when it
+ *                            was registered, then the other parts: n of now, the rest of then
+ * "dealership7.extras" is sent when that changes.
  * "dealership7.registered" is sent when a car off the street becomes the player's (registered.h). No name: we can't sell it.
  * "dealership7.arrived" is sent once, when a used car first shows up.
  * Models and items are hexadecimal, prices are decimal. The script only shows
  * things. Every price and rule is checked again here. Included by plugin.c.
  */
 #define EVENT_ASK "dealership7.ask"
+#define MOST_BODYWORK 100000 /* dollars, more than any car can carry */
 
 static char reply[32768];
 static size_t reply_len;
@@ -162,7 +166,7 @@ static void send_dealer(const char *state, const char *name, const Price *car, i
     put_hex(car ? car->id : 0);
     put(sale ? "\",\"sale\":true" : "\",\"sale\":false");
     put(",\"number\":");
-    put_number(used ? used->price : car ? car->price : number);
+    put_number(used ? used->price + used->extra : car ? car->price : number);
     if (used) {
         put(",\"used\":true,\"day\":");
         put_number(day);
@@ -181,10 +185,46 @@ static void send_dealer(const char *state, const char *name, const Price *car, i
         put(price_of(my_old->id)->name);
         put("\",\"worth\":");
         put_number(my_trade);
+        put(",\"extra\":");
+        put_number(upgrades_worth(my_old->item_a, my_old->item_b, 0));
         if (!shop_car(my_old)) put(",\"story\":true");
     }
     put("}");
     emit("dealership7.dealer");
+}
+
+static void send_extras(const Extras *e)
+{
+    reply_len = 0;
+    put("{\"item\":\"");
+    put_item(e->a, e->b);
+    put("\",\"body\":");
+    put_number(e->now.body);
+    put(",\"had\":");
+    put_number(e->had.body);
+    put(",\"n\":");
+    put_number(e->now.n);
+    put(",\"parts\":\"");
+    for (int i = 0; i < e->now.n; i++) put_hex(UPGRADES[e->now.rows[i]].part);
+    for (int i = 0; i < e->had.n; i++) put_hex(UPGRADES[e->had.rows[i]].part);
+    put("\"}");
+    emit("dealership7.extras");
+}
+
+/* For the script's list: kind:level:shop price, with a comma between. */
+static void put_upgrades(const Upgrades *u)
+{
+    for (int i = 0; i < u->n; i++) {
+        if (i) put(",");
+        put_number(UPGRADES[u->rows[i]].kind);
+        put(":");
+        put_number(UPGRADES[u->rows[i]].level);
+        put(":");
+        put_number(shop_price(u->rows[i]));
+    }
+    if (!u->body) return;
+    put(u->n ? ",9:0:" : "9:0:");
+    put_number(u->body);
 }
 
 /* A trade can't go on yet. */
@@ -365,10 +405,10 @@ static void find_supply(void)
  * So each car is one text here, with "|" between its parts, and the script takes them apart. All new cars share one text (16 KB at most). */
 /* The car the player is sitting in comes first under Sell a Car (HoodRaticus). wrecks.h knows which one that is.
  * Returns whether there is one: then the script puts it first in My Listings too. */
-static int driven_first(void)
+static int put_first(uint32_t a, uint32_t b)
 {
-    for (int i = 0; ride.ours && i < car_count; i++) {
-        if (cars[i].item_a != ride.a || cars[i].item_b != ride.b) continue;
+    for (int i = 0; (a || b) && i < car_count; i++) {
+        if (cars[i].item_a != a || cars[i].item_b != b) continue;
         Car driven = cars[i];
         for (; i > 0; i--) cars[i] = cars[i - 1];
         cars[0] = driven;
@@ -377,6 +417,8 @@ static int driven_first(void)
     return 0;
 }
 
+static int driven_first(void) { return ride.ours && put_first(ride.a, ride.b); }
+
 static void send_list(void)
 {
     uint32_t inventory;
@@ -384,12 +426,18 @@ static void send_list(void)
     reply_len = 0;
     /* The one that could be traded in right here, which comes first there (HoodRaticus). Asked before the list is made, because it
      * makes its own. */
-    const Car *beside = 0;
-    uint32_t near_a = 0, near_b = 0;
-    if (near_trade(&beside)) { near_a = beside->item_a; near_b = beside->item_b; }
+    const Car *beside = 0, *any = 0;
+    uint32_t near_a = 0, near_b = 0, any_a = 0, any_b = 0;
+    int trades = near_cars(&beside, &any) != 0;
+    reply_len = 0; /* it may have sent what it found on a car */
+    if (any) { any_a = any->item_a; any_b = any->item_b; } /* first under Sell a Car (HoodRaticus), unless they sit in another one */
+    if (trades) {
+        near_a = beside->item_a;
+        near_b = beside->item_b;
+    }
     const char *why = collect(&inventory);
     if (!why && !normal_inventory(inventory)) why = "FAIL not your normal inventory. Finish the mission first";
-    if (!why) { find_supply(); find_unseen(); driven = driven_first(); }
+    if (!why) { find_supply(); find_unseen(); put_first(any_a, any_b); driven = driven_first(); }
     int64_t bank = why ? 0 : bank_cash();
     int day = why ? 0 : today();
     if (!why && failed) why = "FAIL could not read your bank, the date or the car list";
@@ -407,6 +455,7 @@ static void send_list(void)
     failed = before_us;
     put(here ? "{\"here\":true," : "{"); /* at the buyer, so the app opens on that car */
     if (beside) { put("\"near\":\""); put_item(near_a, near_b); put("\","); }
+    if (any_a || any_b) put("\"beside\":true,"); /* the first one to sell is the nearest one that is out */
     put(driven ? "\"driven\":true,\"bank\":" : "\"bank\":"); /* the first one to sell is the one they are sitting in */
     put_number(bank);
     put(",\"day\":");
@@ -425,7 +474,7 @@ static void send_list(void)
         put("|");
         put_number(PRICES[i].type);
     }
-    /* slot, name, price, miles, condition, rebuilt, papers later, as is */
+    /* slot, name, price, miles, condition, rebuilt, papers later, as is, upgrades of a special edition */
     put("\",\"used\":[");
     comma = 0;
     for (int slot = 0; slot < USED_SLOTS; slot++) {
@@ -436,18 +485,21 @@ static void send_list(void)
         put("|");
         put(u.car->name);
         put("|");
-        put_number(u.price);
+        put_number(u.price + u.extra);
         put("|");
         put_number(u.miles);
         put("|");
         put_number(u.shown);
         put(u.rebuilt ? "|1" : "|0");
         put(u.late_papers ? "|1" : "|0");
-        put(u.as_is ? "|1\"" : "|0\"");
+        put(u.as_is ? "|1|" : "|0|");
+        if (u.edition) { Upgrades on = edition_upgrades(u.edition - 1); put_upgrades(&on); }
+        put("\"");
     }
     put("],\"sell\":[");
     comma = 0;
-    /* item (that is two parts), name, price, in a garage, wrecks, price cut, fair prices, best price, title, worth in a trade */
+    /* item (that is two parts), name, price, in a garage, wrecks, price cut, fair prices, best price, title, worth in a trade,
+     * what the upgrades add at a dealer and with a buyer, upgrades */
     for (int i = 0; i < car_count; i++) {
         const Price *car = price_of(cars[i].id);
         if (!car || !can_sell(&cars[i])) continue;
@@ -470,9 +522,17 @@ static void send_list(void)
         }
         Worth w = worth_of(&cars[i], car);
         put("|");
-        put_number(w.used ? 0 : w.value);
+        int64_t buyer = upgrades_worth(cars[i].item_a, cars[i].item_b, 1);
+        put_number(w.used ? 0 : w.value + buyer);
         put(title_of(cars[i].item_a, cars[i].item_b) & UNSEEN ? "|Found|" : w.street ? "|Street|" : !shop_car(&cars[i]) ? "|Story|" : w.seen && w.stolen ? "|Stolen|" : w.seen && w.rebuilt ? "|Rebuilt|" : "|Clean|");
         put_number(trade_price(&cars[i], car));
+        put("|");
+        put_number(upgrades_worth(cars[i].item_a, cars[i].item_b, 0));
+        put("|");
+        put_number(buyer);
+        put("|");
+        Upgrades on = upgrades_on(cars[i].item_a, cars[i].item_b);
+        put_upgrades(&on);
         put("\"");
     }
     put("]}");
@@ -525,6 +585,24 @@ static int parts_field(const char **at, const char *end, Outfit *out)
     return 1;
 }
 
+/* What the save says about a car's upgrades. */
+static int read_extras(uint32_t a, uint32_t b, const char **p, const char *end)
+{
+    static Outfit parts;
+    uint64_t body, had, n;
+    Upgrades u[2] = {{0, {0}, 0}, {0, {0}, 0}};
+    if (!field(p, end, 10, &body) || !field(p, end, 10, &had) || !field(p, end, 10, &n) || !parts_field(p, end, &parts) || *p != end) return 0;
+    if (body > MOST_BODYWORK || had > MOST_BODYWORK || n > (uint64_t)parts.n) return 0;
+    for (int i = 0; i < parts.n; i++) {
+        int row = upgrade_row(parts.parts[i]);
+        if (row >= 0 && UPGRADES[row].kind != BODYWORK) add_upgrade(&u[i >= (int)n], row);
+    }
+    u[0].body = (int)body;
+    u[1].body = (int)had;
+    set_extras(a, b, &u[0], &u[1]);
+    return 1;
+}
+
 /* A stolen car that was found. */
 static int read_hunt(const char **p, const char *end)
 {
@@ -561,6 +639,10 @@ static void VISE_CALL on_ask(void *user, vise_str_view_t name, vise_str_view_t t
              && field(&p, end, 10, &price)) kind = 'S';
     else if (starts(&p, end, "lotswap") && field(&p, end, 16, &a) && field(&p, end, 16, &b) && field(&p, end, 10, &worth) && field(&p, end, 10, &c)
              && field(&p, end, 10, &d) && field(&p, end, 10, &price)) kind = 'U';
+    else if (starts(&p, end, "extra")) {
+        if (field(&p, end, 16, &a) && field(&p, end, 16, &b) && !(a >> 32) && !(b >> 32)) read_extras((uint32_t)a, (uint32_t)b, &p, end);
+        return;
+    }
     else if (starts(&p, end, "buy") && field(&p, end, 16, &a) && field(&p, end, 10, &price)) kind = 'b';
     else if (starts(&p, end, "sell") && field(&p, end, 16, &a) && field(&p, end, 16, &b) && field(&p, end, 10, &price)) kind = 's';
     else if (starts(&p, end, "used") && field(&p, end, 10, &a) && field(&p, end, 10, &b) && field(&p, end, 10, &price)) kind = 'u';
@@ -604,7 +686,7 @@ static void VISE_CALL on_ask(void *user, vise_str_view_t name, vise_str_view_t t
         __atomic_store_n(&meet_cancel, kind == 'x' ? 2 : 1, __ATOMIC_RELEASE);
     }
     if (kind == 'x') return;
-    if (kind == 'f') { history_count = wrecked_count = waiting_looks = title_count = street_count = 0; story_group = 0; return; }
+    if (kind == 'f') { history_count = wrecked_count = waiting_looks = title_count = street_count = extras_count = last_drive.in = 0; story_group = 0; return; }
     if (kind == 'i') { set_title((uint32_t)a, (uint32_t)b, (int)price); return; }
     if (kind == 'v') { set_look((uint32_t)a, (uint32_t)b, (int)price, (uint32_t)worn); return; }
     if (kind == 'w') { set_wrecks((uint32_t)a, (uint32_t)b, (int)price); return; }

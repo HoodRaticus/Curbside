@@ -11,8 +11,8 @@
  *
  * No game calls without such a car. Included by plugin.c after standard.h.
  */
+#define PART_SLOT   0xAC7E989CA0303B7Aull /* VEHICLE::_GET_VEHICLE_MOD_ITEM_SLOT */
 #define ADD_PART    0xF8D9720AB9633C40ull /* VEHICLE::_ADD_MOD_ITEM_TO_VEHICLE */
-#define SLOT_OF_PART 0xAC7E989CA0303B7Aull /* VEHICLE::_GET_VEHICLE_MOD_ITEM_SLOT */
 #define REMOVE_PART 0xBAF45734DD937C4Eull /* VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE */
 
 enum { PARTS_PER_TICK = 10, DRESS_ROUNDS = 3, MOST_KEPT = 300, MOST_JOBS = 3 };
@@ -43,7 +43,7 @@ static int own_part(uint32_t p)
     c.arg_count = 1;
     c.args[0] = p;
     if (is_tracker(p)) return 1;
-    if (!look_up(SLOT_OF_PART, &c)) return 0;
+    if (!look_up(PART_SLOT, &c)) return 0;
     for (size_t i = 0; i < COUNT(slots); i++) if ((uint32_t)c.returns[0] == slots[i]) return 1;
     return 0;
 }

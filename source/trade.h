@@ -9,6 +9,8 @@
 #define TRADE_TIME 20.0 /* seconds to get out of the old car */
 #define TRADE_LOOK 0.5
 
+static void note_upgrades(uint32_t a, uint32_t b, uint32_t id, const Body *car, int registered); /* extras.h */
+
 static void send_trade(const char *why);
 static const Car *my_old; /* at a dealer: what the player could trade in, and its worth */
 static int64_t my_trade;
@@ -88,25 +90,35 @@ static void poll_trade(void)
     send_trade(why);
 }
 
-/* The car of the player that is out and near, for the offer at a dealer. Returns its worth in a trade, or 0. */
-static int64_t near_trade(const Car **which)
+/* The car of the player that is out and near, for the offer at a dealer. Returns its worth in a trade, or 0.
+ * any: the nearest one that can be sold, also if dealers don't take it. */
+static int64_t near_cars(const Car **which, const Car **any)
 {
     uint32_t inventory;
     int64_t best = 0;
-    int nearest = TRADE_DISTANCE + 1, was_failed = failed;
+    int nearest = TRADE_DISTANCE + 1, nearest_any = nearest, was_failed = failed;
     failed = 0;
     if (!collect(&inventory) && normal_inventory(inventory))
         for (int i = 0; i < car_count; i++) {
             const Price *p = cars[i].parked || !can_sell(&cars[i]) ? 0 : price_of(cars[i].id);
-            int64_t value = p ? trade_price(&cars[i], p) : 0;
             Body at = {{0, 0}, 0, 0};
-            if (!value || !find_body(inventory, cars[i].guid, &at) || !at.entity) continue;
+            if (!p || !find_body(inventory, cars[i].guid, &at) || !at.entity) continue;
+            note_upgrades(cars[i].item_a, cars[i].item_b, p->id, &at, 0);
+            int64_t value = trade_price(&cars[i], p);
             int away = meters_to(&at);
-            if (failed || away < 0 || away >= nearest) { failed = 0; continue; }
+            if (failed || away < 0) { failed = 0; continue; }
+            if (away < nearest_any) { nearest_any = away; *any = &cars[i]; }
+            if (!value || away >= nearest) continue;
             nearest = away;
             best = value;
             *which = &cars[i];
         }
     failed = was_failed;
     return best;
+}
+
+static int64_t near_trade(const Car **which)
+{
+    const Car *any = 0;
+    return near_cars(which, &any);
 }

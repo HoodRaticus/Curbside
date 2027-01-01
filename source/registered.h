@@ -72,6 +72,7 @@ static int registered_look(const Body *body, int *tries)
         if (!car) add_hex(&l, cars[i].id);
         say(VISE_LOG_INFO, l.text);
         set_title(cars[i].item_a, cars[i].item_b, FROM_STREET);
+        note_upgrades(cars[i].item_a, cars[i].item_b, cars[i].id, body, 1);
         send_registered(&cars[i], can_sell(&cars[i]) ? car : 0, !car && never_sold(body->model));
         return 1;
     }

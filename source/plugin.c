@@ -440,6 +440,7 @@ static void send_result(int ok, const char *text, int paid);
 #include "keys.h"
 #include "buy.h"
 #include "world.h"
+#include "upgrades.h"
 #include "used.h"
 #include "standard.h"
 #include "look.h"
@@ -454,6 +455,7 @@ static void send_result(int ok, const char *text, int paid);
 #include "copies.h"
 #include "remove.h"
 #include "trade.h"
+#include "extras.h"
 #include "street.h"
 #include "clothes.h"
 #include "guns.h"
@@ -489,6 +491,7 @@ static void VISE_CALL on_tick(void *user, double dt)
     wear_tick(dt);
     wreck_tick(dt);
     ride_tick(dt);
+    extras_tick(dt);
     registered_tick(dt);
     dealers_tick(dt);
     if (hud_time < HUD_SECONDS && step == IDLE) hud_time += dt;
@@ -520,7 +523,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)
     info->abi_major = 1;
     info->abi_minor = 4;
     info->name = view("Curbside");
-    info->version = view("1.4");
+    info->version = view("1.5");
     info->author = view("HoodRaticus");
 
     vise_target_image_info_v1 image = {0};
@@ -539,6 +542,6 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)
         return status;
     }
     host->register_hud(host->ctx, on_hud, 0, &handle); /* fine without it: the log has everything */
-    say(VISE_LOG_INFO, "Ready. Curbside 1.4");
+    say(VISE_LOG_INFO, "Ready. Curbside 1.5");
     return VISE_OK;
 }

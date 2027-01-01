@@ -42,6 +42,8 @@ typedef struct {
     int miles, shown, engine, body; /* shown: the condition the seller claims */
     int rebuilt, late_papers, as_is, hidden, stolen;
     int64_t clean; /* the price it would have with a clean title */
+    int edition; /* a special one (upgrades.h): its row + 1, or 0 */
+    int64_t extra; /* what that costs on top of the price */
 } Used;
 
 /* worn: 0 not delivered yet, 1 delivered, 2 delivered and worse than claimed */
@@ -111,6 +113,13 @@ static Used used_car(int day, int slot)
     if (u.price < 300) u.price = 300;
     u.clean = (int64_t)u.car->price * (percent + 15 * u.rebuilt + 10 * u.stolen) / 100 / 50 * 50;
     if (u.clean < u.price) u.clean = u.price;
+    /* With both of those its page is full. What is at a dealership stands there as it is. */
+    if (lot < 0 && !(u.late_papers && u.as_is) && roll(day, slot, 13, EDITION_ONE_IN) == 0) {
+        int has = 0, first = 0;
+        for (size_t i = 0; i < COUNT(EDITIONS); i++) if (EDITIONS[i].id == u.car->id && !has++) first = (int)i;
+        if (has) u.edition = 1 + first + roll(day, slot, 14, has); /* those of one model are next to each other */
+        if (has) u.extra = edition_price(u.edition - 1);
+    }
     return u;
 }
 
@@ -121,7 +130,8 @@ static const Price *check_used(int day, int slot, int64_t price)
     int now = today();
     if (failed || !good_slot(slot) || day > now || day < now - ORDER_DAYS) return 0;
     Used u = used_car(day, slot);
-    return price == u.price || price == u.price + RUSH_FEE ? u.car : 0;
+    /* Without the extra too: an order from before 1.5. */
+    return price == u.price || price == u.price + RUSH_FEE || price == u.price + u.extra || price == u.price + u.extra + RUSH_FEE ? u.car : 0;
 }
 
 static const Price *check_new(uint32_t id, int64_t price)
@@ -206,7 +216,7 @@ static int64_t sale_price(const Car *item, const Price *car)
     /* Caught with a fake title: a quarter less, so 15% for a stolen car (HoodRaticus). Then the low offer of the buyer
      * who noticed, 60% of the honest price, beats the dealer. */
     if (w.caught) price = price * 3 / 4;
-    return price / 10000 / 50 * 50;
+    return price / 10000 / 50 * 50 + upgrades_worth(item->item_a, item->item_b, 0);
 }
 
 /* In a trade (HoodRaticus): 77%, or 50% if it is worse than the seller said, with the same cut for wrecks. 0: dealers don't
@@ -217,7 +227,7 @@ static int64_t trade_price(const Car *item, const Price *car)
     if (w.street || w.stolen) return 0;
     int64_t price = w.value * (w.worn ? 50 : 77) * (100 - wreck_cut(wrecks_of(item->item_a, item->item_b)));
     if (w.caught) price = price * 3 / 4;
-    return price / 10000 / 50 * 50;
+    return price / 10000 / 50 * 50 + upgrades_worth(item->item_a, item->item_b, 0);
 }
 
 /* ---- ads: selling to a private buyer ----
@@ -231,6 +241,7 @@ static int64_t trade_price(const Car *item, const Price *car)
  * A clean title may be a lie (HoodRaticus, 31 December 2026): then it brings as much as a real one. If the buyer
  * finds out it is worth two thirds of the honest price from then on. Wrecks are never lied about, and a lie needs a
  * meeting, or nobody could find out.
+ * Upgrades come on top of all that.
  */
 #define CLEAN_TITLE  1
 #define NEVER_WRECK  2
@@ -255,6 +266,7 @@ static int64_t fair_price(const Car *item, const Price *car, int claims)
     if (claims & CLEAN_TITLE) fair += least(500, w.clean / 10);
     if (claims & NEVER_WRECK) fair += least(1000, w.value / 5);
     if (!w.used) fair = least(fair, w.value * 95 / 100);
+    fair += upgrades_worth(item->item_a, item->item_b, 1);
     if (claims & NO_MEETING) fair = fair * 90 / 100;
     return fair / 50 * 50;
 }
@@ -263,7 +275,7 @@ static int good_ask(const Car *item, const Price *car, int claims, int64_t ask)
 {
     Worth w = worth_of(item, car);
     int64_t most = fair_price(item, car, claims) * ASK_MOST / 100;
-    if (!w.used) most = least(most, w.value);
+    if (!w.used) most = least(most, w.value + upgrades_worth(item->item_a, item->item_b, 1));
     return ask > 0 && ask % 50 == 0 && ask <= most;
 }
 

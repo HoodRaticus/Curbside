@@ -12,6 +12,9 @@
  *   and again is pointless, so once that is seen we are done with the car
  * - its parts change while it is out: that was the player, and we leave the car alone for good
  *
+ * A car in a garage has a body only while the player is there. It is tried there first, so the special one is hardly seen.
+ * If that doesn't work, or the game forgets it, all of the above still happens once the car is out.
+ *
  * How to do this, and the first 76 rows, come from Vice All You Can Buy (GPL-3.0-or-later). The other rows are plain
  * versions picked by src/recorder/standard_versions.py, with part names from Kerosene (MIT). The phone script keeps
  * which cars are still waiting inside the story save. Included by plugin.c after world.h.
@@ -206,7 +209,7 @@ static const struct { uint32_t id, version; uint64_t parts; } STANDARD[] = {
 
 /* before: how many parts it had, once the version was set and until that is checked.
  * now: short form of the parts it had after that. 0: not set yet. away: it has been in the garage since. */
-typedef struct { uint32_t a, b; int tries, before; uint64_t seen; uint32_t now; int away, again; } Waiting;
+typedef struct { uint32_t a, b; int tries, before; uint64_t seen; uint32_t now; int away, again, no_shed, shed; } Waiting; /* no_shed: done with it inside the garage. shed: set there, and not out since */
 static Waiting waiting_look[MOST_WAITING];
 static int waiting_looks;
 static double look_time;
@@ -215,12 +218,30 @@ static uint32_t back_parts[512], back_a, back_b;
 static int back_n;
 #define FEW_PARTS 3
 static int look_turn;
+static int shed_turn; /* one car in a garage each time: each look goes through all vehicles nearby */
 
 static void send_standard(uint32_t a, uint32_t b, uint32_t now); /* now 0: done with this car */
 
 static int look_waits(uint32_t a, uint32_t b)
 {
     for (int i = 0; i < waiting_looks; i++) if (waiting_look[i].a == a && waiting_look[i].b == b) return i + 1;
+    return 0;
+}
+
+static int standard_row(uint32_t id)
+{
+    for (size_t i = 0; i < COUNT(STANDARD); i++) if (STANDARD[i].id == id) return (int)i;
+    return -1;
+}
+
+/* A used car can be a special edition (upgrades.h). Returns its row + 1, or 0. */
+static int edition_of(uint32_t a, uint32_t b, uint32_t id)
+{
+    for (int i = 0; i < history_count; i++) {
+        if (history[i].a != a || history[i].b != b) continue;
+        int edition = used_car(history[i].day, history[i].slot).edition;
+        return edition && EDITIONS[edition - 1].id == id ? edition : 0;
+    }
     return 0;
 }
 
@@ -238,7 +259,7 @@ static void set_look(uint32_t a, uint32_t b, int on, uint32_t now)
     int at = look_waits(a, b);
     if (at && !on) drop_look(at - 1);
     if (at || !on || waiting_looks == MOST_WAITING) return;
-    Waiting w = {a, b, 0, 0, 0, now, now != 0, 0}; /* told after a load: the game made all cars anew */
+    Waiting w = {a, b, 0, 0, 0, now, now != 0, 0, 0, 0}; /* told after a load: the game made all cars anew */
     waiting_look[waiting_looks++] = w;
 }
 
@@ -345,6 +366,7 @@ static int look_again(Waiting *w, uint32_t id, const Body *car, uint32_t version
     if (!n) return 0;
     if (short_sum(parts, n) == w->now) {
         w->tries = 0;
+        if (w->shed) { w->shed = w->away = 0; return 0; } /* its first time out: the game can still forget it after that */
         if (w->away) log_look(VISE_LOG_INFO, id, "is still the standard version", n, n);
         return w->away;
     }
@@ -352,6 +374,7 @@ static int look_again(Waiting *w, uint32_t id, const Body *car, uint32_t version
     if (!w->away) { log_look(VISE_LOG_INFO, id, "was changed by the player, so it is left alone", n, n); return 1; }
     log_look(VISE_LOG_INFO, id, "came back as another version, so it is set again", n, n);
     w->again = 1;
+    w->shed = 0;
     for (int i = 0; i < n; i++) back_parts[i] = parts[i];
     back_n = n;
     back_a = w->a;
@@ -363,10 +386,8 @@ static int look_again(Waiting *w, uint32_t id, const Body *car, uint32_t version
 static int look_at(Waiting *w, uint32_t id, const Body *car)
 {
     static uint32_t parts[MOST_PARTS], versions[MOST_PARTS];
-    size_t row = 0;
-    int offered = 0, last;
-    while (row < COUNT(STANDARD) && STANDARD[row].id != id) row++;
-    if (row == COUNT(STANDARD)) { /* written down, so its row can be made */
+    int offered = 0, last, row = standard_row(id), edition = edition_of(w->a, w->b, id);
+    if (row < 0) { /* written down, so its row can be made */
         int has = car_list(PARTS_ON, car, parts), can = car_list(VERSIONS_FOR, car, versions);
         if ((!has || !can) && ++w->tries < LOOK_TRIES) return 0;
         log_look(VISE_LOG_INFO, id, "has no known standard version, so it stays as it came. Next: its versions, then its parts", can, has);
@@ -374,10 +395,12 @@ static int look_at(Waiting *w, uint32_t id, const Body *car)
         log_parts(parts, has);
         return 1;
     }
-    if (w->now && !w->before) return look_again(w, id, car, STANDARD[row].version);
+    uint32_t version = edition ? EDITIONS[edition - 1].version : STANDARD[row].version;
+    uint64_t its_parts = edition ? EDITIONS[edition - 1].parts : STANDARD[row].parts;
+    if (w->now && !w->before) return look_again(w, id, car, version);
     last = ++w->tries >= LOOK_TRIES;
     int n = car_list(PARTS_ON, car, parts);
-    int same = n && fingerprint(parts, n) == STANDARD[row].parts;
+    int same = n && fingerprint(parts, n) == its_parts;
     if (w->before) {
         if (!same && !last) return 0; /* parts can take a moment to arrive */
         log_look(same ? VISE_LOG_INFO : VISE_LOG_WARN, id, same ? "is the standard version now" : "was set to the standard version, but its parts differ", w->before, n);
@@ -398,9 +421,10 @@ static int look_at(Waiting *w, uint32_t id, const Body *car)
         if (last) log_look(VISE_LOG_ERROR, id, "could not be looked at, so it stays as it is", n, n);
         return last;
     }
-    for (int i = 0; i < choices; i++) offered |= versions[i] == STANDARD[row].version;
+    for (int i = 0; i < choices; i++) offered |= versions[i] == version;
     if (!offered) { log_look(VISE_LOG_ERROR, id, "has no standard version here, so it stays as it is", n, n); return 1; }
-    return !set_version(w, car, STANDARD[row].version, n);
+    if (edition) log_look(VISE_LOG_INFO, id, "was sold as a special edition, so it becomes that one", n, n);
+    return !set_version(w, car, version, n);
 }
 
 /* Makes no game calls unless a car we sold has not been out yet. */
@@ -416,6 +440,9 @@ static void standard_tick(double dt)
     if (!due) return;
     failed = 0;
     if (open_inventory(&inventory) || !normal_inventory(inventory)) return;
+    shed_turn = (shed_turn + 1) % waiting_looks;
+    int shed = shed_turn;
+    for (int i = 0; i < waiting_looks; i++) if (waiting_look[i].seen && !waiting_look[i].now) shed = i; /* finish that one first */
     for (int i = 0; i < waiting_looks; i++) {
         Waiting *w = &waiting_look[i];
         if (w->now && !w->before && !look_turn) continue;
@@ -425,7 +452,8 @@ static void standard_tick(double dt)
         failed = 0;
         int out = is_out(inventory, guid);
         if (!out && !failed && w->now) w->away = 1;
-        if (out && get_item(inventory, guid, &item) && !find_body(inventory, guid, &car)) return;
+        int inside = !out && !failed && !w->now && !w->no_shed && (i == shed || w->before);
+        if ((out || inside) && get_item(inventory, guid, &item) && !find_body(inventory, guid, &car)) return;
         if (!car.entity) {
             w->before = w->tries = 0; /* gone before it could be checked: next time */
             w->seen = 0;
@@ -434,8 +462,11 @@ static void standard_tick(double dt)
         /* Seen twice, so the game has finished setting it up. */
         if (w->seen != car.entity) { w->seen = car.entity; continue; }
         if (look_at(w, item.id, &car)) {
+            if (!out) { w->no_shed = 1; w->before = w->tries = 0; w->seen = 0; continue; } /* again once it is out */
             send_standard(w->a, w->b, 0);
             drop_look(i--);
+        } else if (!out && w->now) {
+            w->shed = 1;
         }
     }
 }

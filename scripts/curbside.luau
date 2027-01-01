@@ -1,4 +1,4 @@
--- Curbside 1.4, a car dealership mod: the phone store. New cars, used cars that change every game
+-- Curbside 1.5, a car dealership mod: the phone store. New cars, used cars that change every game
 -- day, free delivery the next morning or rush delivery, and selling cars you bought.
 -- Needs VISE with Luau, and plugins\curbside.asi, which does the actual buying
 -- and selling. This script only shows menus and asks. The plugin checks every price itself.
@@ -316,7 +316,7 @@ function cfg.alert(o)
     return UI.alert(o)
 end
 
-cfg.version = "1.4"
+cfg.version = "1.5"
 local APP = "curbside"
 local ICON = "curbside_icon.png"
 local TILE_RETRY = 10    -- seconds between tries to put the tile on the phone
@@ -475,7 +475,7 @@ local offer = nil -- the car for sale the player stands at, at a dealer: id, nam
 local notices, notice_at = {}, 0 -- each waiting notice: text, and key, what it is about
 local robbed = nil -- the robbery going on: its ad, its save, and until when you can answer
 local function empty_book()
-    return { helped = false, cars = {}, orders = {}, gone = {}, wrecks = {}, ads = {}, looks = {}, thefts = {}, dress = {}, gps = {}, titles = {} }
+    return { helped = false, cars = {}, orders = {}, gone = {}, wrecks = {}, ads = {}, looks = {}, thefts = {}, dress = {}, gps = {}, titles = {}, extras = {} }
 end
 local book = empty_book()
 local book_seen, book_ok, book_dirty = -1, false, false
@@ -697,6 +697,14 @@ local function read_book(text)
             table.insert(book.wrecks, { item = f[2], count = tonumber(f[3]) })
         elseif f[1] == "Y" and tonumber(f[3]) then -- 1: stolen off the street, 2: a buyer caught the lie, 3: both
             table.insert(book.titles, { item = f[2], is = tonumber(f[3]) })
+        elseif f[1] == "U" and tonumber(f[3]) and tonumber(f[4]) and tonumber(f[5]) then -- its upgrades, see dealership7.extras
+            table.insert(book.extras, { item = f[2], body = tonumber(f[3]), had = tonumber(f[4]), n = tonumber(f[5]), parts = f[6] or "" })
+        elseif f[1] == "Q" and tonumber(f[3]) then -- what a car a robber took had on it when it was registered
+            for _, t in ipairs(book.thefts) do
+                if t.slot == tonumber(f[2]) then
+                    t.had, t.had_parts = tonumber(f[3]), f[4] or ""
+                end
+            end
         elseif f[1] == "L" and tonumber(f[3]) and tonumber(f[4]) then -- an ad that lies. Apart from its line, so 1.1 can still read that
             for _, a in ipairs(book.ads) do
                 if a.item == f[2] then
@@ -770,6 +778,9 @@ local function write_book()
     while #book.titles > CARS_KEPT do
         table.remove(book.titles, 1)
     end
+    while #book.extras > CARS_KEPT do
+        table.remove(book.extras, 1)
+    end
     while #book.looks > LOOKS_KEPT do
         table.remove(book.looks, 1)
     end
@@ -797,6 +808,9 @@ local function write_book()
     for _, t in ipairs(book.titles) do
         table.insert(out, "Y;" .. t.item .. ";" .. t.is)
     end
+    for _, u in ipairs(book.extras) do
+        table.insert(out, string.format("U;%s;%d;%d;%d;%s", u.item, u.body, u.had, u.n, u.parts))
+    end
     for _, l in ipairs(book.looks) do
         table.insert(out, "S;" .. l.item .. (l.now and ";" .. l.now or ""))
     end
@@ -820,6 +834,9 @@ local function write_book()
         if t.title then
             table.insert(out, "Z;" .. t.slot .. ";" .. t.title)
         end
+        if t.had then
+            table.insert(out, string.format("Q;%d;%d;%s", t.slot, t.had, t.had_parts))
+        end
     end
     local ok, done, why = pcall(vise.gameui.save_set, BOOK, book_seen, table.concat(out, "\n"))
     if not (ok and done) then
@@ -827,6 +844,93 @@ local function write_book()
     end
     return ok and done == true
 end
+
+-- ---- upgrades from the mod shop (HoodRaticus): they raise what a car brings. The plugin reads them, see upgrades.h ----
+
+-- As the plugin sends them: kind, level, what it costs in the shop. Bodywork is one sum.
+cfg.upgrades = { "Engine stage ", "Transmission ", "Nitrous", "Turbo", "Supercharger", "Air intake", "Suspension kit", "Drivetrain", "Bodywork" }
+cfg.upgrade_lines = 6 -- with a heading and the total that makes 8 rows
+
+function cfg.unpack_upgrades(text)
+    local all = {}
+    for kind, level, price in string.gmatch(text or "", "(%d+):(%d+):(%d+)") do
+        kind, level, price = tonumber(kind), tonumber(level), tonumber(price)
+        if cfg.upgrades[kind] then
+            table.insert(all, { kind = kind, name = cfg.upgrades[kind] .. (level > 0 and level or ""), price = price,
+                dealer = price * (kind == 9 and 25 or 50) // 100, buyer = price * (kind == 9 and 35 or 65) // 100 })
+        end
+    end
+    table.sort(all, function(a, b)
+        return a.kind < b.kind or a.kind == b.kind and a.name < b.name
+    end)
+    while #all > cfg.upgrade_lines do -- does not happen with what the game sells today
+        local last, before = table.remove(all), all[#all - 1]
+        before.name = "Other upgrades"
+        for _, sum in ipairs({ "price", "dealer", "buyer" }) do
+            before[sum] = before[sum] + last[sum]
+        end
+    end
+    return all
+end
+
+-- What each upgrade brings, and all of them together. Left the dealer, right a private buyer.
+function cfg.upgrades_page(from, name, car)
+    local rows, dealer, buyer = { UI.info("Adds", "Dealer / private buyer") }, 0, 0
+    for _, u in ipairs(cfg.unpack_upgrades(car[15])) do
+        table.insert(rows, UI.info(u.name, money(u.dealer) .. " / " .. money(u.buyer)))
+        dealer, buyer = dealer + u.dealer, buyer + u.buyer
+    end
+    table.insert(rows, UI.info("Total", money(dealer) .. " / " .. money(buyer)))
+    local page = menu("Upgrades", rows, { footer = name })
+    page.parent = from
+    UI.replace(from, page)
+end
+
+-- A used car that is a special edition. text: as above.
+function cfg.edition_name(text)
+    local all = cfg.unpack_upgrades(text)
+    return all[1] and (all[1].kind < 9 and "Tuned" or "Custom body") or nil
+end
+
+function cfg.edition_page(from, name, text)
+    local rows, sum = { UI.info("Comes with", "New in the shop") }, 0
+    for _, u in ipairs(cfg.unpack_upgrades(text)) do
+        table.insert(rows, UI.info(u.name, money(u.price)))
+        sum = sum + u.price
+    end
+    table.insert(rows, UI.info("Total", money(sum)))
+    local page = menu(cfg.edition_name(text), rows, { footer = name })
+    page.parent = from
+    UI.replace(from, page)
+end
+
+function cfg.tell_extras(u)
+    vise.events.emit("dealership7.ask", string.format("extra|%s|%d|%d|%d|%s", u.item, u.body, u.had, u.n, u.parts))
+end
+
+function cfg.drop_extras(item)
+    for i, u in ipairs(book.extras) do
+        if u.item == item then
+            book_dirty = true
+            return table.remove(book.extras, i)
+        end
+    end
+    return nil
+end
+
+-- What is on a car of yours changed. body, had: dollars of bodywork now, and when it was registered. parts: the other upgrades,
+-- 8 letters each, first the n of now and then those of when it was registered.
+vise.events.on("dealership7.extras", function(u)
+    if type(u) ~= "table" or type(u.item) ~= "string" or type(u.parts) ~= "string" or not string.match(u.parts, "^%x*$")
+        or not (tonumber(u.body) and tonumber(u.had) and tonumber(u.n)) or not book_ok then
+        return
+    end
+    cfg.drop_extras(u.item)
+    if u.body > 0 or u.had > 0 or u.parts ~= "" then
+        table.insert(book.extras, { item = u.item, body = u.body, had = u.had, n = u.n, parts = u.parts })
+    end
+    book_dirty = true
+end)
 
 -- The plugin forgets everything when the game closes, so it is told after each load.
 local function teach_plugin()
@@ -845,6 +949,9 @@ local function teach_plugin()
     end
     for _, d in ipairs(book.dress) do
         vise.events.emit("dealership7.ask", "dress|" .. d.item .. "|" .. d.parts)
+    end
+    for _, u in ipairs(book.extras) do
+        cfg.tell_extras(u)
     end
 end
 
@@ -1581,7 +1688,7 @@ vise.events.on("dealership7.dealer", function(d)
     elseif d.state == "car" and d.sale then
         offer = { id = d.id, name = d.car, price = d.number, held = -1, dealer = d.name }
         if type(d.mine) == "string" and ad_for(d.mine) == nil then
-            offer.old = { item = d.mine, name = d.old, worth = d.worth, story = d.story == true }
+            offer.old = { item = d.mine, name = d.old, worth = d.worth, story = d.story == true, extra = tonumber(d.extra) }
         end
         if d.used then
             offer.line = string.format("used|%d|%d", d.day, d.slot)
@@ -1839,7 +1946,7 @@ function photos.draw(car, about) -- about: what the row you are on does, instead
         Draw.text(cfg.t("No picture yet"), x + w / 2, y + h / 2 - 8, { size = Draw.cap_size(16, face), face = face,
             color = colors.footer, capline = true, align = "center" })
     end
-    Draw.text(car.name, x + 24, y + h + 22, { size = Draw.cap_size(18, face), face = face, color = colors.text,
+    Draw.text(car.name .. (car.edition and " (" .. cfg.t(cfg.edition_name(car.edition)) .. ")" or ""), x + 24, y + h + 22, { size = Draw.cap_size(18, face), face = face, color = colors.text,
         capline = true, max_width = w - 220 })
     Draw.text(money(car.price), x + w - 24, y + h + 22, { size = Draw.cap_size(18, face), face = face,
         color = colors.text, capline = true, align = "right" })
@@ -1880,7 +1987,8 @@ function cfg.trade(old, name, line, price, rush, bank)
         return
     end
     local function sure()
-        confirm("Trade in the " .. old.name .. "?", "You get " .. money(old.worth) .. " for it, toward the " .. name .. ". "
+        confirm("Trade in the " .. old.name .. "?", "You get " .. money(old.worth) .. " for it, "
+            .. ((old.extra or 0) > 0 and money(old.extra) .. " of that for its upgrades, " or "") .. "toward the " .. name .. ". "
             .. (pays > 0 and money(pays) .. " comes out of your bank account now" .. (rush > 0 and ", " .. money(rush) .. " of it for the rush. " or ". ")
                 or pays < 0 and "The other " .. money(-pays) .. " goes into your bank account. " or "You pay nothing. ")
             .. "Your old one is gone for good, with anything left inside. Park it close by, with nobody inside.", "Trade", function()
@@ -1910,7 +2018,7 @@ function cfg.trade_page(from, list, pick)
                 if car[4] then
                     explain(cfg.take_out(name))
                 else
-                    pick({ item = id, name = name, worth = worth, story = car[10] })
+                    pick({ item = id, name = name, worth = worth, story = car[10], extra = car[13] })
                 end
             end, { id = id, badge = money(worth) }))
         end
@@ -1922,6 +2030,16 @@ function cfg.trade_page(from, list, pick)
     local page = menu("Your trade-in", rows, { footer = "Bank: " .. money(list.bank) })
     page.parent = from
     UI.replace(from, page)
+end
+
+-- New ones are the standard edition (HoodRaticus). The game can show a special one for a moment, until the garage door is open (standard.h).
+-- These two have no known standard version and stay as they come.
+cfg.as_it_comes = { ["Nagasaki Street Blazer"] = true, ["Voyager"] = true }
+function cfg.brand_new(name)
+    return UI.info("Brand new", cfg.as_it_comes[name] and "" or "Standard edition")
+end
+function cfg.edition(name)
+    return cfg.as_it_comes[name] and "" or " You get the standard edition."
 end
 
 -- The page of one car for sale: facts, then the two ways to have it delivered.
@@ -1952,7 +2070,8 @@ local function car_page(from, list, car, line, facts)
         local total = price + list.rush
         if can_pay(total) then
             confirm("Buy the " .. name .. "?", money(total) .. " comes out of your bank account now, "
-                .. money(list.rush) .. " of it for the rush. The car goes straight to a free space in your garage.",
+                .. money(list.rush) .. " of it for the rush. The car goes straight to a free space in your garage."
+                .. (car.used and "" or cfg.edition(name)),
                 "Buy", function()
                     send_deal(string.format("%s|%d", line, total), name)
                 end)
@@ -1963,6 +2082,11 @@ local function car_page(from, list, car, line, facts)
             cfg.trade(old, name, line, price + list.rush, list.rush, list.bank)
         end)
     end, { id = "trade", badge = "Right now" }))
+    if car.edition then
+        table.insert(rows, UI.action("Special edition", function(here)
+            cfg.edition_page(here, name, car.edition)
+        end, { id = "edition", badge = cfg.edition_name(car.edition) }))
+    end
     local page = photos.on(menu(name, rows, { footer = "Bank: " .. money(list.bank) }), car)
     page.parent = from
     UI.replace(from, page)
@@ -2187,6 +2311,11 @@ local function stolen_car(r, name)
         end
     end
     t.title = cfg.title(r.item) > 0 and cfg.title(r.item) or nil
+    for _, u in ipairs(book.extras) do
+        if u.item == r.item and (u.had > 0 or #u.parts > u.n * 8) then
+            t.had, t.had_parts = u.had, string.sub(u.parts, u.n * 8 + 1)
+        end
+    end
     return t, tracked
 end
 
@@ -2287,6 +2416,10 @@ local function came_back(d, result, text)
     end
     if t.title then
         cfg.set_title(item, t.title)
+    end
+    if t.had then
+        table.insert(book.extras, { item = item, body = 0, had = t.had, n = 0, parts = t.had_parts })
+        cfg.tell_extras(book.extras[#book.extras])
     end
     if t.wrecks > 0 then
         table.insert(book.wrecks, { item = item, count = t.wrecks })
@@ -2469,14 +2602,14 @@ local function unpack_list(list)
         table.insert(buy, { id, name, tonumber(price), tonumber(kind) })
     end
     for _, text in ipairs(list.used) do
-        local slot, name, price, miles, shown, rebuilt, late, as_is =
-            string.match(text, "^(%d+)|([^|]+)|(%d+)|(%d+)|(%d+)|(%d)|(%d)|(%d)$")
+        local slot, name, price, miles, shown, rebuilt, late, as_is, edition =
+            string.match(text, "^(%d+)|([^|]+)|(%d+)|(%d+)|(%d+)|(%d)|(%d)|(%d)|([%d:,]*)$")
         table.insert(used, { tonumber(slot), name, tonumber(price), tonumber(miles), tonumber(shown),
-            rebuilt == "1", late == "1", as_is == "1" })
+            rebuilt == "1", late == "1", as_is == "1", edition ~= "" and edition or nil })
     end
     for _, text in ipairs(list.sell) do
-        local id, name, price, parked, wrecks, cut, fair, cap, title, worth =
-            string.match(text, "^(%x+|%x+)|([^|]+)|(%d+)|(%d)|(%d+)|(%d+)|([%d,]+)|(%d+)|(%a+)|(%d+)$")
+        local id, name, price, parked, wrecks, cut, fair, cap, title, worth, dealer, buyer, upgrades =
+            string.match(text, "^(%x+|%x+)|([^|]+)|(%d+)|(%d)|(%d+)|(%d+)|([%d,]+)|(%d+)|(%a+)|(%d+)|(%d+)|(%d+)|([%d:,]*)$")
         local prices = {}
         for n in string.gmatch(fair, "%d+") do
             table.insert(prices, tonumber(n))
@@ -2484,7 +2617,8 @@ local function unpack_list(list)
         -- Then whether to ask first. Story: a car from the story, with a clean title. Found: registered, but the plugin
         -- did not see it happen, so it is not quite sure (the last one).
         table.insert(sell, { id, name, tonumber(price), parked == "1", tonumber(wrecks), tonumber(cut), prices,
-            tonumber(cap), title == "Story" and "Clean" or title == "Found" and "Street" or title, title == "Story" or title == "Found", title == "Found", tonumber(worth) })
+            tonumber(cap), title == "Story" and "Clean" or title == "Found" and "Street" or title, title == "Story" or title == "Found", title == "Found", tonumber(worth),
+            tonumber(dealer), tonumber(buyer), upgrades }) -- what the upgrades add, and which
     end
     table.sort(buy, function(a, b) -- cheapest first
         return a[3] < b[3] or a[3] == b[3] and a[2] < b[2]
@@ -2757,14 +2891,14 @@ local function show_store(list)
         new[kind] = new[kind] or {}
         ids[name] = id
         table.insert(new[kind], UI.action(name, function(from)
-            car_page(from, list, shown, "buy|" .. id, { UI.info("Brand new") })
+            car_page(from, list, shown, "buy|" .. id, { cfg.brand_new(name) })
         end, { id = id, badge = money(price), car = shown }))
     end
     for _, car in ipairs(list.used) do
-        local slot, name, price, miles, shown, rebuilt, late, as_is = table.unpack(car)
+        local slot, name, price, miles, shown, rebuilt, late, as_is, edition = table.unpack(car)
         if book_ok and not book.gone[list.day .. slot] then
-            local pictured = { id = ids[name] or "none", name = name, price = price, used = true }
-            table.insert(used, UI.action(name, function(from)
+            local pictured = { id = ids[name] or "none", name = name, price = price, used = true, edition = edition }
+            table.insert(used, UI.action(name .. (edition and " *" or ""), function(from)
                 local facts = {
                     UI.info("Mileage", commas(miles)),
                     UI.info("Condition", condition(shown)),
@@ -2777,7 +2911,8 @@ local function show_store(list)
                     table.insert(facts, UI.info("Sold as is", "No returns"))
                 end
                 car_page(from, list, pictured, string.format("used|%d|%d", list.day, slot), facts)
-            end, { id = "used" .. slot, badge = money(price), car = pictured }))
+            end, { id = "used" .. slot, badge = money(price), car = pictured,
+                about = edition and "* Special edition: it comes with upgrades." or nil }))
         end
     end
     for _, car in ipairs(list.sell) do
@@ -2799,6 +2934,11 @@ local function show_store(list)
             end
             if cut > 0 then
                 table.insert(rows, UI.info("Price cut", cut .. "% off"))
+            end
+            if (car[14] or 0) > 0 then
+                table.insert(rows, UI.action("Upgrades", function(here)
+                    cfg.upgrades_page(here, name, car)
+                end, { id = "upgrades", badge = "Up to " .. money(car[14]) }))
             end
             if ad_for(id) then
                 table.insert(rows, UI.info("Advertised", "See My Listings"))
@@ -2968,8 +3108,8 @@ local function show_store(list)
             cfg.deal_page = page
         end, { id = "ad" .. a.item, badge = status, car = pictured }))
     end
-    for i, row in ipairs(ads) do -- the one you are sitting in comes first, as under Sell a Car (HoodRaticus)
-        if list.driven and list.sell[1] and row.id == "ad" .. list.sell[1][1] then
+    for i, row in ipairs(ads) do -- the one you are in or next to comes first, as under Sell a Car (HoodRaticus)
+        if (list.driven or list.beside) and list.sell[1] and row.id == "ad" .. list.sell[1][1] then
             table.insert(ads, 1, table.remove(ads, i))
             break
         end
@@ -3081,6 +3221,7 @@ local function forget_car(item)
         end
     end
     drop_ad(item)
+    cfg.drop_extras(item)
     if drop_look(item) then
         vise.events.emit("dealership7.ask", "look|" .. item .. "|0")
     end
@@ -3194,7 +3335,7 @@ local function watch_offer(dt)
         confirm("Buy the " .. (u and "used " or "") .. car.name .. "?", (u and commas(u.miles) .. " miles. Condition: " .. condition(u.shown)
             .. ". Title: " .. (u.rebuilt and "Rebuilt" or "Clean") .. ". Sold as is: it can be worse than it looks. " or "")
             .. money(car.price) .. " comes out of your bank account now. "
-            .. "Yours goes straight to a free space in your garage. The color can be different.", "Buy", function()
+            .. "Yours goes straight to a free space in your garage. The color can be different." .. (u and "" or cfg.edition(car.name)), "Buy", function()
                 if u and offer == car then
                     offer = nil -- there is only one of it
                 end
@@ -3209,6 +3350,8 @@ local function watch_offer(dt)
     local rows, pays = {}, car.price - old.worth
     if u then
         rows = { UI.info("Mileage", commas(u.miles)), UI.info("Condition", condition(u.shown)), UI.info("Title", u.rebuilt and "Rebuilt" or "Clean") }
+    else
+        rows = { cfg.brand_new(car.name) }
     end
     table.insert(rows, UI.info("Your ride", old.name))
     table.insert(rows, UI.action("Trade it in", function()

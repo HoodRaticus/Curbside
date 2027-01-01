@@ -97,6 +97,7 @@ static void start_gps(uint32_t item_a, uint32_t item_b, int which)
     if (taken == amount) { next(PAYING); return; }
     finish(0, "FAIL the bank turned the payment down. Try again in a moment", "", "");
 }
+static void note_upgrades(uint32_t a, uint32_t b, uint32_t id, const Body *car, int registered); /* extras.h */
 #define SELL_DISTANCE 20 /* meters */
 #define TRADE_DISTANCE 100 /* a lot is big, and the player parks somewhere beside it */
 
@@ -127,6 +128,11 @@ static const char *check_target(uint32_t item_a, uint32_t item_b, int64_t price,
     if (!can_sell(found)) return "FAIL Curbside can't sell that car. Nothing was sold";
     if (!shop_car(found) && is_story(found->id, found->item_a) && mission_runs()) return "Finish your mission first. Then you can sell a story car";
     car_price = price_of(found->id);
+    /* What is on it now counts, not what the phone last heard. */
+    Body stands = {{0, 0}, 0, 0};
+    if (car_price && !found->parked && find_body(remove_inventory, found->guid, &stands) && stands.entity)
+        note_upgrades(item_a, item_b, found->id, &stands, 0);
+    failed = 0;
     if (claims == TO_TRADE) {
         int64_t now = car_price ? trade_price(found, car_price) : 0;
         if (car_price && !now) return "Dealers don't take stolen cars";
