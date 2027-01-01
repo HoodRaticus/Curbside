@@ -44,7 +44,8 @@ Browse 158 new cars on the in-game phone, hunt for a bargain on the used car lis
 | Game | GTA 6 story mode on PC, build 1.0.2.1. On another build Curbside does not start. |
 | [VISE](https://github.com/letilav0/VISE) | Made and tested with 1.2.2. Version 1.2.5 works too, but on some launchers it [fills `vise.log` and can make the game stutter](https://github.com/letilav0/VISE/issues/736), even without mods. If that happens, use 1.2.2 or a newer version. |
 | Vodka Continued | Tested on 1.1.4 and 1.1.5 |
-| Larp More Better | Tested on 0.8.1 with VISE 1.2.2. **Version 0.9 is not tested yet.** |
+| Larp More Better 0.8 | Tested on 0.8.1 with VISE 1.2.2 |
+| Larp More Better 0.9 | Tested on 0.9.1 with VISE 1.2.2 |
 
 ## Install
 
@@ -62,7 +63,8 @@ Browse 158 new cars on the in-game phone, hunt for a bargain on the used car lis
 2. Download the zip from [Releases](../../releases/latest) and unpack it.
 3. Open the folder that has `vise_core.dll` in it. Usually that is:
    - Vodka Continued: `%LOCALAPPDATA%\vodka-continued`
-   - Larp More Better: `%LOCALAPPDATA%\larp-more-better\bin`
+   - Larp More Better 0.8: `%LOCALAPPDATA%\larp-more-better\bin`
+   - Larp More Better 0.9: the folder you chose in Native Setup, next to `larp.exe` and `larp-launcher.exe`. Not the `bin` folder.
 4. Copy the `plugins` and `scripts` folders from the zip into it, next to the ones already there. Don't put them in `mods`.
 5. Start the game, load your save and take out the phone. Curbside's icon is a white car in front of a sunset, maybe on the second page.
 
