@@ -57,8 +57,7 @@ static int can_sell(const Car *car)
 {
     if (shop_car(car)) return 1;
     if (car->serial && is_story(car->id, car->item_a)) return 1;
-    const Price *price = price_of(car->id); /* motorcycles have one, but are not sold yet */
-    return car->serial && car->item_a != story_group && price && price->kind != BIKE && (title_of(car->item_a, car->item_b) & FROM_STREET);
+    return car->serial && car->item_a != story_group && price_of(car->id) && (title_of(car->item_a, car->item_b) & FROM_STREET);
 }
 
 /* If the game won't say, it counts as a mission. */
@@ -72,10 +71,12 @@ static int mission_runs(void)
 
 #define TO_DEALER -1
 
-/* A GPS tracker for one of the player's store cars. The script keeps which car has one. */
-static void start_gps(uint32_t item_a, uint32_t item_b)
+/* A GPS tracker for one of the player's store cars. The script keeps which car has one.
+ * which: 0 the normal one, 1 the advanced one, 2 the advanced one instead of the normal one it has. */
+static void start_gps(uint32_t item_a, uint32_t item_b, int which)
 {
     static const Guid none;
+    static const int PRICE[] = {GPS_PRICE, GPS_ADVANCED, GPS_ADVANCED - GPS_PRICE};
     const Car *found = 0;
     charged = 0;
     bought = none;
@@ -85,10 +86,10 @@ static void start_gps(uint32_t item_a, uint32_t item_b)
     if (!why && (!found || !can_sell(found) || !price_of(found->id))) why = "FAIL that car can't have a tracker. Nothing was taken";
     bank_before = why ? 0 : bank_cash();
     if (!why && failed) why = "FAIL could not read your bank. Nothing was taken";
-    if (!why && bank_before < GPS_PRICE) why = "You can't afford a tracker. It is paid from your bank";
+    if (!why && bank_before < PRICE[which]) why = "You can't afford a tracker. It is paid from your bank";
     if (why) { finish(0, why, "", ""); return; }
     car_price = price_of(found->id);
-    amount = GPS_PRICE;
+    amount = PRICE[which];
     gadget = 1;
     int64_t taken = bank_move(BANK_DEBIT, amount);
     charged = taken > 0;
@@ -113,7 +114,7 @@ static const Car *keep_list(uint32_t item_a, uint32_t item_b)
  * claims: what its ad says, or TO_DEALER. person: at a meeting. cash: paid in cash. */
 static const char *check_target(uint32_t item_a, uint32_t item_b, int64_t price, int claims, int person, int cash)
 {
-    static const char *const FETCH = "Stand next to the car first";
+    static const char *const FETCH = "Stand next to it first";
     const char *why = collect(&remove_inventory);
     if (why) return why;
     if (!normal_inventory(remove_inventory)) return "FAIL not your normal inventory. Finish the mission first";
@@ -128,7 +129,7 @@ static const char *check_target(uint32_t item_a, uint32_t item_b, int64_t price,
         if (!car_price || !good_ask(found, car_price, claims, price)) return "FAIL the ad is out of date. Nothing was sold";
     } else if (!car_price || price != sale_price(found, car_price)) return "FAIL the price changed. Nothing was sold";
     if (person && !meeting_for(item_a, item_b)) return "Set a meeting with your buyer first";
-    if (found->parked) return "Drive the car out of the garage first";
+    if (found->parked) return "Drive it out of the garage first";
     target = found->guid;
     target_serial = found->serial;
     if (!find_body(remove_inventory, target, &body)) return "FAIL could not check the cars around you. Nothing was sold";
@@ -141,7 +142,7 @@ static const char *check_target(uint32_t item_a, uint32_t item_b, int64_t price,
     add(&l, " meters away");
     say(VISE_LOG_INFO, l.text);
     if (away > SELL_DISTANCE) return FETCH;
-    if (occupied(&body)) return "Everyone has to get out of the car first";
+    if (occupied(&body)) return "Nobody can be sitting in or on it";
     float car_at[4] = {0};
     if (!place_of(body.handle, car_at)) return "FAIL could not tell where the car is. Nothing was sold";
     if (person && (why = check_meeting(car_at))) return why;

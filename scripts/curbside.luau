@@ -1,4 +1,4 @@
--- Curbside 1.0, a car dealership mod: the phone store. New cars, used cars that change every game
+-- Curbside 1.3, a car dealership mod: the phone store. New cars, used cars that change every game
 -- day, free delivery the next morning or rush delivery, and selling cars you bought.
 -- Needs VISE with Luau, and plugins\curbside.asi, which does the actual buying
 -- and selling. This script only shows menus and asks. The plugin checks every price itself.
@@ -25,14 +25,25 @@
 
 local UI = require("ui_kit")
 
+-- Languages, see the block "the player's language" below. Filled there, used by everything that shows words.
+local cfg = {}
+
 -- A page that is not drawn while a question covers it. VISE draws all open pages, and only 360 pieces (a letter is one)
 -- fit on the screen for all mods together: with the hidden page too, the end of the question was missing.
 local function menu(title, rows, options)
-    local page = UI.menu(title, rows, options)
+    local shown = cfg.t(title)
+    local page = UI.menu(shown == title and title or cfg.upper(shown), rows, options)
     local draw = page.draw
     page.draw = function(self, on_top)
         if on_top ~= false then
+            local now = cfg.t(title)
+            if now ~= shown then -- the language changed while the page is open
+                shown = now
+                self.title = now == title and title or cfg.upper(now)
+            end
+            cfg.drawing = true -- from here every word of the page goes through cfg.t
             draw(self, on_top)
+            cfg.drawing = false
         end
     end
     return page
@@ -41,11 +52,11 @@ end
 -- What the player can change under Settings. Kept in scripts\.data\curbside.json, the same for every save.
 -- open, yes, no: key codes. yes buys at a dealer and accepts, never both at the same time.
 -- speed: 1 slower, 2 normal, 3 faster. rob: 1 off, 2 rare, 3 normal, 4 increased.
-local cfg = { open = 0x6B, yes = 0x59, no = 0x51, speed = 2, rob = 3, icons = true, names = {
+cfg.open, cfg.yes, cfg.no, cfg.speed, cfg.rob, cfg.icons, cfg.names = 0x6B, 0x59, 0x51, 2, 3, true, {
     [0x09] = "Tab", [0x14] = "Caps Lock", [0x21] = "Page Up", [0x22] = "Page Down", [0x23] = "End", [0x24] = "Home",
     [0x2D] = "Insert", [0x2E] = "Delete", [0x6A] = "Numpad *", [0x6B] = "Numpad +", [0x6D] = "Numpad -", [0x6E] = "Numpad .",
     [0x6F] = "Numpad /",
-} }
+}
 cfg.typed = 0 -- until when a key press for the settings can still be felt
 cfg.standard = { open = cfg.open, yes = cfg.yes, no = cfg.no }
 for i = 0, 9 do
@@ -70,7 +81,234 @@ for code = 0x41, 0x5A do
     end
 end
 
-cfg.version = "1.2"
+-- ---- the player's language ----
+-- Everything in this script, the plugin and the save is English. Words are only swapped the moment they are shown:
+-- notices, menus, questions, the hold-to prompts and the names on the map. What has no translation stays English.
+-- A language is a file in scripts\lib: pairs of an English text and its translation, {1} {2} for the parts that change.
+
+cfg.lang = "auto" -- or a code from cfg.languages: what the player picked under Settings, General
+cfg.languages = { { "en", "English" } }
+for _, code in ipairs({ "de", "fr", "es", "pt" }) do
+    local found, file = pcall(require, "curbside_" .. code)
+    if found and type(file) == "table" and type(file.texts) == "table" then
+        table.insert(cfg.languages, { code, tostring(file.name), file.texts })
+    else
+        vise.log("[curbside] STORE no language file " .. code .. ": " .. string.sub(tostring(file), 1, 150))
+    end
+end
+-- What the game answers when asked: joaat of its own short names (src/recorder/language_codes.py).
+-- Languages we don't have yet stay English.
+-- Spain and Latin America share a file, and so do Brazil (pt) and Portugal (pt-eu).
+cfg.codes = {
+    [140877528] = "en", [1691048154] = "de", [2853658953] = "fr", [3243970756] = "es", [2744404208] = "es", -- es-mx
+    [3167024960] = "pt", [1162515625] = "pt", -- pt-eu
+}
+cfg.lang_at, cfg.clock = 0, 0
+cfg.letter = "[\1-\127\194-\244][\128-\191]*" -- one letter, also one of several bytes
+
+function cfg.letters(text)
+    local _, n = string.gsub(text, cfg.letter, "")
+    return n
+end
+
+-- string.upper leaves letters such as ä alone.
+function cfg.upper(text)
+    text = string.gsub(string.upper(text), "ß", "SS")
+    return (string.gsub(text, "\195([\160-\182\184-\190])", function(c)
+        return "\195" .. string.char(string.byte(c) - 32)
+    end))
+end
+
+-- Takes a language into use. nil: English.
+function cfg.speak(code)
+    if cfg.code == code then
+        return
+    end
+    cfg.code, cfg.words = code, nil
+    for _, l in ipairs(cfg.languages) do
+        if l[1] == code and l[3] then
+            local words = { texts = l[3], forms = {}, done = {}, kept = 0 }
+            for key, text in pairs(l[3]) do
+                if string.find(key, "{1}", 1, true) then
+                    local order = {}
+                    local pattern = string.gsub(key, "[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
+                    pattern = string.gsub(pattern, "{(%d)}", function(n)
+                        table.insert(order, n)
+                        return "(.+)"
+                    end)
+                    table.insert(words.forms, { "^" .. pattern .. "$", text, order, #key })
+                end
+            end
+            table.sort(words.forms, function(a, b) -- the one that says most first
+                return a[4] > b[4] or a[4] == b[4] and a[1] < b[1]
+            end)
+            cfg.words = words
+        end
+    end
+    vise.log("[curbside] STORE language: " .. tostring(code) .. (cfg.words and "" or ", shown in English"))
+end
+
+-- Only called when there is something to show, and then every 2 seconds at most.
+function cfg.listen()
+    if cfg.clock < cfg.lang_at then
+        return
+    end
+    cfg.lang_at = cfg.clock + 2
+    local code = cfg.lang
+    if code == "auto" then
+        local ok, n = pcall(vise.native.call, "LOCALIZATION::GET_CURRENT_LANGUAGE", "->i32")
+        code = ok and type(n) == "number" and cfg.codes[n % 4294967296] or "en"
+    end
+    cfg.speak(code)
+end
+
+-- A text with parts that change, such as "Wrong {1}." whole: no part may run on into the next sentence.
+function cfg.fill(text, whole)
+    for _, form in ipairs(cfg.words.forms) do
+        local got = { string.match(text, form[1]) }
+        local good = got[1] ~= nil
+        for _, part in ipairs(got) do
+            good = good and not (whole and string.find(part, "[%.!%?]\"? "))
+        end
+        if good then
+            local parts = {}
+            for i, n in ipairs(form[3]) do
+                parts[n] = got[i]
+            end
+            return (string.gsub(form[2], "{(=?)(%d)}", function(also, n) -- {=1}: this part has a translation too
+                return also == "=" and cfg.find(parts[n]) or parts[n]
+            end))
+        end
+    end
+    return nil
+end
+
+-- nil: no translation.
+function cfg.find(text)
+    local texts = cfg.words.texts
+    local found = texts[text] or cfg.fill(text, true)
+    if found then
+        return found
+    end
+    if string.sub(text, -1) == "." then -- the plugin's sentences have no full stop at the end
+        local bare = string.sub(text, 1, -2)
+        found = texts[bare] or cfg.fill(bare, true)
+        if found then
+            return found .. "."
+        end
+    end
+    local all, missing = {}, false
+    for sentence in string.gmatch((string.gsub(text, "([%.!%?]\"?) ", "%1\n")), "[^\n]+") do
+        local one = sentence ~= text and cfg.find(sentence) or nil
+        missing = missing or one == nil
+        table.insert(all, one or sentence)
+    end
+    if not missing then
+        return table.concat(all, " ")
+    end
+    return cfg.fill(text, false) or #all > 1 and table.concat(all, " ") or nil
+end
+
+-- The words to show for an English text.
+function cfg.t(text)
+    if type(text) ~= "string" or text == "" then
+        return text
+    end
+    cfg.listen()
+    local words = cfg.words
+    if words == nil then
+        return text
+    end
+    local done = words.done[text]
+    if done == nil then
+        local option, rest = string.match(text, "^(.-)(   %d+ / %d+)$") -- a row you turn left and right
+        done = option and (cfg.find(option) or option) .. rest or cfg.find(text) or text
+        if words.kept >= 800 then -- prices make new texts all the time
+            words.done, words.kept = {}, 0
+        end
+        words.done[text], words.kept = done, words.kept + 1
+    end
+    return done
+end
+
+-- VISE's copy of the game's bold letters has no capitals with dots or accents, and takes thin ones of another font.
+-- So the plain capital is drawn and the rest is put on it here. Boxes of a mark: left, top, width and height, in parts
+-- of the letter's height, from the middle of its top. No slanted lines: the game squashes small ones into a diamond.
+cfg.plain, cfg.marks = { ["ß"] = "b", ["¿"] = "?", ["¡"] = "!" }, {}
+for mark, letters in pairs({
+    dots = "ÄA ËE ÏI ÖO ÜU", acute = "ÁA ÉE ÍI ÓO ÚU", grave = "ÀA ÈE ÌI ÒO ÙU", hat = "ÂA ÊE ÎI ÔO ÛU", wave = "ÃA ÑN ÕO", tail = "ÇC",
+}) do
+    for letter, bare in string.gmatch(letters, "(\195[\128-\191])(%u)") do
+        local small = "\195" .. string.char(string.byte(letter, 2) + 32)
+        cfg.plain[letter], cfg.plain[small], cfg.marks[letter] = bare, string.lower(bare), mark
+    end
+end
+cfg.strokes = {
+    dots = { { -0.22, -0.245, 0.13, 0.13 }, { 0.09, -0.245, 0.13, 0.13 } },
+    acute = { { 0.05, -0.3, 0.17, 0.05 }, { 0.01, -0.25, 0.17, 0.05 }, { -0.03, -0.2, 0.17, 0.05 }, { -0.07, -0.15, 0.17, 0.05 } },
+    grave = { { -0.22, -0.3, 0.17, 0.05 }, { -0.18, -0.25, 0.17, 0.05 }, { -0.14, -0.2, 0.17, 0.05 }, { -0.1, -0.15, 0.17, 0.05 } },
+    hat = { { -0.07, -0.3, 0.14, 0.05 }, { -0.12, -0.25, 0.24, 0.05 }, { -0.17, -0.2, 0.15, 0.05 }, { 0.02, -0.2, 0.15, 0.05 },
+        { -0.22, -0.15, 0.15, 0.05 }, { 0.07, -0.15, 0.15, 0.05 } },
+    wave = { { -0.25, -0.2, 0.08, 0.1 }, { -0.17, -0.26, 0.14, 0.1 }, { -0.03, -0.23, 0.06, 0.1 }, { 0.03, -0.2, 0.14, 0.1 }, { 0.17, -0.26, 0.08, 0.1 } },
+    tail = { { -0.01, 1, 0.09, 0.08 }, { -0.1, 1.08, 0.18, 0.07 } },
+}
+
+function cfg.bare(text)
+    return (string.gsub(text, "\195[\128-\191]", function(letter)
+        return cfg.marks[letter] and cfg.plain[letter] or nil
+    end))
+end
+
+cfg.kit_text, cfg.kit_measure = UI.draw.text, UI.draw.measure
+UI.draw.measure = function(text, size, face, tracking)
+    text = cfg.drawing and cfg.t(text) or text
+    if (face == "heavy" or face == "condensed") and string.find(text, "\195", 1, true) then
+        text = cfg.bare(text)
+    end
+    return cfg.kit_measure(text, size, face, tracking)
+end
+UI.draw.text = function(text, x, y, o)
+    text = cfg.drawing and cfg.t(text) or text
+    if o == nil or not o.capline or o.face ~= "heavy" and o.face ~= "condensed" or not string.find(text, "\195", 1, true) then
+        return cfg.kit_text(text, x, y, o)
+    end
+    local Draw, gap = UI.draw, o.tracking or 0
+    local w, h = cfg.kit_text(cfg.bare(text), x, y, o)
+    local function wide(part)
+        return cfg.kit_measure(part, o.size, o.face, gap)
+    end
+    local all = wide(cfg.bare(text))
+    local left = o.align == "right" and x - all or o.align == "center" and x - all / 2 or x
+    local cap, before = Draw.cap_height(o.size, o.face), ""
+    for letter in string.gmatch(text, cfg.letter) do
+        if cfg.marks[letter] then
+            local bare = cfg.plain[letter]
+            local middle = left + wide(before .. bare) - wide(bare) / 2
+            for _, s in ipairs(cfg.strokes[cfg.marks[letter]]) do
+                Draw.rect(middle + s[1] * cap, y + s[2] * cap, s[3] * cap, s[4] * cap, o.color)
+            end
+            letter = bare
+        end
+        before = before .. letter
+    end
+    return w, h
+end
+
+-- A question or a page of text. The kit cuts these into words, so they are swapped before it gets them.
+function cfg.alert(o)
+    local hints = {}
+    for i, h in ipairs(o.hints) do
+        hints[i] = { h[1], cfg.upper(cfg.t(h[2])) }
+        if cfg.words == nil then
+            hints[i] = h
+        end
+    end
+    local title = cfg.t(o.title)
+    o.title, o.body, o.hints = title == o.title and title or cfg.upper(title), cfg.t(o.body), hints
+    return UI.alert(o)
+end
+
+cfg.version = "1.3"
 local APP = "curbside"
 local ICON = "curbside_icon.png"
 local TILE_RETRY = 10    -- seconds between tries to put the tile on the phone
@@ -148,21 +386,38 @@ local came_in = 0 -- the last car the player was in: 1 or 2, 0 none yet
 local won_car_out -- the car won back still stands in the street, or the game still counts it as out
 -- Stolen cars. GPS_PRICE is only shown: the plugin takes it. A tracker is gone with the car.
 local GPS_PRICE = 1000
-local GPS_FINDS = 0.80       -- chance that the tracker finds the car
+cfg.gps_advanced = 2500 -- or the difference, for a car with a normal one (HoodRaticus)
+cfg.gps_sure = TESTING -- in a test build a tracker always finds it
+local GPS_FINDS = { 0.80, 0.95 } -- chance that the tracker finds the car: the normal one, the advanced one
 local TIP = TESTING and 0.50 or 0.20 -- chance of a tip without a tracker
 local HUNT_WAIT = TESTING and { 60, 120 } or { 360, 1440 } -- seconds until it turns up: 3 to 12 hours in the game
 local HUNT_TIME = 2880       -- seconds to get it back: a day in the game. Stands still while you are there
 local HUNT_RETRY = 60        -- seconds before asking for a place on the map again
 local AFTER_LOAD = 5         -- seconds after a load before a car is marked again
-local TWO_THIEVES = 0.5      -- chance that the robber brought a friend
+-- The robber can bring friends (HoodRaticus: one to three attackers, two was too easy). Chances of two and of three. Otherwise alone
+cfg.gang = TESTING and { 0.30, 0.60 } or { 0.40, 0.35 }
 local THEFTS_LIMIT, DRESS_LIMIT = 3, 3 -- stolen cars kept, and cars that still have to get their old look
 local PARTS_BOOK = " parts " -- after BOOK, with a number: how one stolen car looked
 local HIDING, FOUND, WON = 1, 2, 3
 local HOLD_TIME = 1          -- seconds to hold the key
 local ANSWER_LIMIT = 25      -- seconds to answer. After that it counts as declining
 local INITIALS = "ABCDEGHJKLMNPRSTVW"
-local SURNAMES = { "Alvarez", "Banks", "Castillo", "Dupree", "Ellis", "Ferro", "Grady", "Hollis", "Iverson",
-    "Jimenez", "Kowalski", "Lamar", "Moreno", "Nash", "Ortiz", "Pruitt", "Quinn", "Rizzo", "Santos", "Tate" }
+local SURNAMES = {}
+for name in string.gmatch("Abbott Acosta Aguilar Alvarez Amador Andrade Arroyo Ayala Banks Barlow Barros Batista Beaumont Becker "
+    .. "Benitez Blanco Booker Bowen Brandt Briggs Bryant Burgos Byrne Cabrera Calloway Campos Cardoso Carver "
+    .. "Castillo Chandler Chavez Chen Cordero Costa Crawford Cruz Dalton Dawson Delgado Desmond Diaz Dixon Donovan "
+    .. "Dorsey Duarte Dupree Duval Ellis Emerson Espinosa Estrada Everett Farrell Ferro Figueroa Finley Fletcher "
+    .. "Flores Fontaine Foster Franco Fuentes Gaines Galloway Garner Gibbs Goodwin Grady Greco Guerra Haines Hampton "
+    .. "Harlan Hayes Herrera Hobbs Hollis Huang Hughes Ibarra Ingram Iverson Jarvis Jensen Jimenez Joyner Keller "
+    .. "Kemp Khan Kowalski Lamar Larkin Leblanc Leon Lindgren Lombardi Lowery Lozano Lugo Maddox Maldonado Marino "
+    .. "Marsh Mathis Medina Mercado Mercer Molina Montes Moreno Morrow Munoz Nash Navarro Nguyen Nolan Novak Nunez "
+    .. "Ochoa Odom Okafor Olsen Ortega Ortiz Osborne Pacheco Padilla Palmer Parrish Patel Paxton Peralta Petrov "
+    .. "Pierre Pruitt Quinn Quintero Ramsey Randall Reyes Rhodes Rizzo Rojas Romano Rosario Rourke Russo Salazar "
+    .. "Santos Sawyer Schultz Sheridan Silva Sims Slater Soto Stokes Suarez Sutton Tanaka Tate Thorne Toussaint "
+    .. "Trujillo Tucker Valdez Vance Vargas Vega Velez Vickers Wade Walsh Watts Weaver Whitaker Wilder Xiong Yates "
+    .. "Zamora", "%a+") do
+    table.insert(SURNAMES, name)
+end
 local NICE_WORDS = { "Can't wait to see it!", "Is it still for sale?", "I'll bring the money.", "Looks great!", "Need it for work." }
 local ODD_WORDS = { "Come alone.", "No questions, ok?", "Don't tell anyone.", "Need it tonight.", "Leave your phone." }
 -- Asking prices, in percent of the fair price, and how much longer each one takes.
@@ -248,18 +503,28 @@ end
 -- key: what it is about, for hush(). Without one it is always shown.
 local function tell(text, key)
     say(text)
-    local line = ""
+    table.insert(notices, { text = text, key = key, whole = true })
+end
+
+-- The next notice. The words are only swapped and cut up now: notices can wait for a while, and the player may have
+-- changed the language since.
+local function next_notice()
+    local first = table.remove(notices, 1)
+    if not first.whole then
+        return first.text
+    end
+    local lines, line = {}, ""
     local function put(piece)
-        if line ~= "" and #line + #piece + 1 > NOTICE_SIZE then
-            table.insert(notices, { text = line, key = key })
+        if line ~= "" and cfg.letters(line) + cfg.letters(piece) + 1 > NOTICE_SIZE then
+            table.insert(lines, line)
             line = piece
         else
             line = line == "" and piece or line .. " " .. piece
         end
     end
     -- Sentences stay whole if they can. Only one too long for a notice is split.
-    for sentence in string.gmatch((string.gsub(text, "%. ", ".\n")), "[^\n]+") do
-        if #sentence <= NOTICE_SIZE then
+    for sentence in string.gmatch((string.gsub(cfg.t(first.text), "%. ", ".\n")), "[^\n]+") do
+        if cfg.letters(sentence) <= NOTICE_SIZE then
             put(sentence)
         else
             for word in string.gmatch(sentence, "%S+") do
@@ -267,15 +532,17 @@ local function tell(text, key)
             end
         end
     end
-    if line ~= "" then
-        table.insert(notices, { text = line, key = key })
+    table.insert(lines, line)
+    for i = #lines, 2, -1 do
+        table.insert(notices, 1, { text = lines[i], key = first.key })
     end
+    return lines[1]
 end
 
 local function two_lines(text)
     local wide = 0
-    for i = 1, #text do
-        wide = wide + (LETTERS[string.byte(text, i) - 31] or 120)
+    for letter in string.gmatch(text, cfg.letter) do
+        wide = wide + (LETTERS[string.byte(cfg.plain[letter] or letter) - 31] or 120)
     end
     return wide > NOTICE_WIDE
 end
@@ -283,7 +550,7 @@ end
 local function send_notices()
     if #notices > 0 and clock >= notice_at then
         notice_at = clock + NOTICE_GAP
-        local text = table.remove(notices, 1).text
+        local text = next_notice()
         UI.notify(text, { title = "Curbside", picture = two_lines(text) and tall_key or notice_key or icon_key })
     end
 end
@@ -298,8 +565,8 @@ end
 -- "How it works" (HoodRaticus): in general terms, without giving everything away. No odds: that not every buyer is honest
 -- is only hinted at. Up to 250 letters each, because every letter is a drawing piece.
 local HELP = {
-    { "Buying a car", "Pick a car under New Cars. Free delivery comes the next morning and you pay when it arrives. Rush delivery "
-        .. "costs a little extra and comes right away. Keep a garage space free, then request the car from My Vehicles." },
+    { "Buying a car", "Pick a car or motorcycle under New Cars. Free delivery comes the next morning and you pay when it arrives. Rush delivery "
+        .. "costs a little extra and comes right away. Keep a garage space free, then request it from My Vehicles." },
     { "Used cars", "Used cars cost less, and the list changes every night. Check the miles, condition and title first. All are sold "
         .. "as is, so a cheap one can hide a surprise. Pay 'n' Spray can repair the damage." },
     { "Car dealerships", "Look for the car icons on the map. On the lot, get out and stand next to a car with a sale sticker or one "
@@ -312,7 +579,7 @@ local HELP = {
         .. "worth. Want more? Lying about the title could pay off. But if your buyer catches you, it can end badly, and that lie "
         .. "won't work again." },
     { "GPS tracker", "You can fit a tracker to a car under Sell a Car. If that car ever gets stolen, the tracker helps you find it. "
-        .. "Then it is up to you to get it back." },
+        .. "The advanced one costs more, but rarely fails. Then it is up to you to get it back." },
     { "Wrecks and saves", "Hard crashes stay in a car's history and lower its price, even after a repair. Orders, listings and "
         .. "history are part of your story save, so an older save brings back the older ones." },
 }
@@ -321,7 +588,7 @@ local HELP_WAIT = 20 -- seconds after a load, so it doesn't get lost among the g
 -- A full page of text, for when the store is open anyway.
 local function explain(text)
     say(text)
-    UI.alert({ title = "Curbside", body = text, hints = { { "A", "OK" } }, background = false })
+    cfg.alert({ title = "Curbside", body = text, hints = { { "A", "OK" } }, background = false })
 end
 
 local function commas(n)
@@ -352,12 +619,16 @@ UI.parts.hints = function(list)
         UI.input.set_device("keyboard")
     end
     if UI.input.device() == "pad" then
-        return kit_hints(list, x + 480, y)
+        local shown = {}
+        for i, hint in ipairs(list) do
+            shown[i] = { hint[1], cfg.words and cfg.upper(cfg.t(hint[2])) or hint[2], hint[3] }
+        end
+        return kit_hints(shown, x + 480, y)
     end
     local size = Draw.cap_size(H.cap, "heavy")
     for _, hint in ipairs(list) do
-        for i, word in ipairs({ UI.input.name(hint[1]), tostring(hint[2]) }) do
-            word = string.upper(word)
+        for i, word in ipairs({ UI.input.name(hint[1]), cfg.t(tostring(hint[2])) }) do
+            word = cfg.upper(word)
             Draw.text(word, x, y, { size = size, face = "heavy", capline = true, tracking = H.tracking,
                 color = i == 1 and { 170, 170, 175, 1 } or UI.look.colors.text })
             x = x + Draw.measure(word, size, "heavy", H.tracking) + (i == 1 and 10 or 34)
@@ -432,7 +703,7 @@ local function read_book(text)
         elseif f[1] == "H" then
             book.helped = true
         elseif f[1] == "P" and f[2] then
-            book.gps[f[2]] = true
+            book.gps[f[2]] = f[3] == "2" and 2 or 1
         elseif f[1] == "D" and f[3] and tonumber(f[2]) then
             table.insert(book.dress, { slot = tonumber(f[2]), item = f[3] })
         elseif f[1] == "T" and f[14] then
@@ -452,6 +723,8 @@ local function read_book(text)
             for _, t in ipairs(book.thefts) do
                 if t.slot == slot and guns and cfg.weapons[guns % 16] and cfg.weapons[guns // 16] then
                     t.guns = guns
+                    local third = tonumber(f[4]) -- a third one, which 1.2 doesn't know and leaves out
+                    t.third = t.friend == 1 and cfg.weapons[third or -1] and third or nil
                 end
             end
         end
@@ -519,8 +792,8 @@ local function write_book()
     for listing in pairs(book.gone) do
         table.insert(out, "G;" .. listing)
     end
-    for item in pairs(book.gps) do
-        table.insert(out, "P;" .. item)
+    for item, which in pairs(book.gps) do
+        table.insert(out, "P;" .. item .. (which == 2 and ";2" or "")) -- 1.2 and older read only the item
     end
     for _, d in ipairs(book.dress) do
         save_parts(d)
@@ -530,8 +803,8 @@ local function write_book()
         save_parts(t)
         table.insert(out, string.format("T;%d;%d;%d;%d;%d;%d;%d;%d;%d;%s;%s;%s;%s", t.slot, t.state, math.max(0, math.ceil(t.left)),
             t.luck, t.face, t.friend, t.cash, t.wrecks, t.worn, t.item, t.id, t.model, t.name) .. (t.listing and ";" .. t.listing or ""))
-        if t.guns ~= 0 then
-            table.insert(out, "K;" .. t.slot .. ";" .. t.guns)
+        if t.guns ~= 0 or t.third then
+            table.insert(out, "K;" .. t.slot .. ";" .. t.guns .. (t.third and ";" .. t.third or ""))
         end
         if t.title then
             table.insert(out, "Z;" .. t.slot .. ";" .. t.title)
@@ -618,7 +891,7 @@ local pins = { ids = {}, words = {}, due = {}, tries = 0, again = 0, list = {
 -- Our row in the list next to the map. It says so when the icons are switched off (HoodRaticus).
 function pins.name_row()
     local m = type(vise.gameui) == "table" and vise.gameui.map or nil
-    local label = cfg.icons and "Curbside" or "Curbside: off in Settings"
+    local label = cfg.icons and "Curbside" or cfg.t("Curbside: off in Settings")
     if pins.label == label or type(m) ~= "table" or type(m.row_add) ~= "function" then
         return
     end
@@ -709,6 +982,7 @@ function pins.name(id, words)
     if type(id) ~= "number" or id == 0 or type(vise.gameui) ~= "table" or type(vise.gameui.text_key) ~= "function" then
         return
     end
+    words = cfg.t(words)
     if pins.words[words] == nil then -- each text once
         local got, key = pcall(vise.gameui.text_key, words)
         pins.words[words] = got and type(key) == "number" and key or nil
@@ -920,6 +1194,13 @@ local function about(a, question, n)
     return (a.seed * 7919 + question * 104729 + a.seed * question * 31) % 9973 % n
 end
 
+function cfg.surname(a)
+    return SURNAMES[1 + about(a, 8, #SURNAMES)]
+end
+
+-- The last names used lately, so that none comes back soon (HoodRaticus). Forgotten when the game closes.
+cfg.met = {}
+
 -- Who is it? How sketchy they are is never said, only hinted at.
 local function meet_somebody(a)
     local roll, kind = math.random(), HONEST
@@ -929,6 +1210,16 @@ local function meet_somebody(a)
         kind = HAGGLER
     end
     a.kind, a.seed, a.talk = kind, math.random(1, 9999), 0
+    for _ = 1, 20 do
+        if not table.find(cfg.met, cfg.surname(a)) then
+            break
+        end
+        a.seed = math.random(1, 9999)
+    end
+    table.insert(cfg.met, cfg.surname(a))
+    if #cfg.met > 60 then
+        table.remove(cfg.met, 1)
+    end
     a.cash = math.random() < BUYERS[kind].cash and 1 or 0
 end
 
@@ -945,7 +1236,7 @@ local function profile(a)
     local first = 1 + about(a, 7, #INITIALS)
     local words = signs[3] and ODD_WORDS or NICE_WORDS
     return {
-        name = string.sub(INITIALS, first, first) .. ". " .. SURNAMES[1 + about(a, 8, #SURNAMES)],
+        name = string.sub(INITIALS, first, first) .. ". " .. cfg.surname(a),
         reviews = signs[1] and "None" or string.format("%d.%d stars, %d reviews", math.floor(stars / 10), stars % 10, 3 + about(a, 9, 60)),
         account = signs[2] and "Made this week" or 2 + about(a, 10, 7) .. " years old",
         words = words[1 + about(a, 11, #words)],
@@ -979,7 +1270,7 @@ function cfg.unmask(a)
     hush(a.item)
     say("the buyer noticed the lie about the title: " .. does)
     if does == "rob" then
-        tell("\"Nice car. Where did you get it?\"", a.item)
+        tell("\"Nice ride. Where did you get it?\"", a.item)
         return false
     elseif does == "take" then
         tell("\"That title is fake. I don't care.\"", a.item)
@@ -1332,14 +1623,18 @@ end
 
 -- Asks yes or no. On yes, everything closes and `run` is called.
 local function confirm(title, body, yes_word, run)
-    UI.confirm(title, body, function(yes)
+    local heading, no_word = cfg.t(title), "Cancel"
+    if cfg.words then
+        heading, yes_word, no_word = cfg.upper(heading), cfg.upper(cfg.t(yes_word)), cfg.upper(cfg.t(no_word))
+    end
+    UI.confirm(heading, cfg.t(body), function(yes)
         if yes then
             todo = function()
                 UI.close_all()
                 run()
             end
         end
-    end, { options = { yes_word, "Cancel" }, background = false })
+    end, { options = { yes_word, no_word }, background = false })
 end
 
 -- Who pays at once (HoodRaticus): one of the game's own dealers, whose sign says "Sell your car with one quick click". A stolen
@@ -1357,7 +1652,7 @@ end
 function cfg.ask_story(car, run)
     local name = car[2]
     if car[11] then
-        confirm("Did you steal this car?", "Curbside didn't see you register the " .. name .. ", so it can't tell where it came from. "
+        confirm("Did you steal this vehicle?", "Curbside didn't see you register the " .. name .. ", so it can't tell where it came from. "
             .. "If you got it from the story, you can't get it back. Do you really want to sell it?", "Yes, sell it", function()
                 cfg.set_title(car[1], 1)
                 run()
@@ -1416,6 +1711,9 @@ local PHOTO_KEYS = " "
     .. "383e3797=7A20F213587FAD86 e41b75b3=A491A453BC5E0D15 e318f7df=3E135F3F74F00DC4 629d02cc=A347DCA7CD8948CE "
     .. "5f9464ca=E9828AF1BC8A58C1 0d49a96a=53D68B4585299CE4 30261540=853C533A000297C5 fc4e8c1a=F58A649E2E0D28E3 "
     .. "7a068821=873BB9BE58B1F5F7 ea61b00b=2E50F6B872D2A33B 92ed7092=BB19B32E7E3EE2F5 31cd4faf=28C4C20D17BACB7F "
+    .. "b4b2c12f=97E7C783FE617B71 0881c14e=EEC416D748B8A810 0846f0b1=BA208EF5FC4AD903 f703a778=AEE49EF6EB7C61A7 "
+    .. "77ff1497=9C8F9D56C42882B5 2fd02b02=C576E1F6D9B7656A 9a481610=C0660595A8DF5B46 1020a4cc=2E2EA7B404420292 "
+    .. "eee54143=2D7D03FD721D0EC1 "
 
 local photos = { wait = 0.12, keep = 4, loaded = {}, missing = {}, id = nil, since = 0, next = 0, tries = 0, broken = false,
     sig = "u64,u64,f32,f32,f32,f32,f32,i32,i32,i32,i32,f32,f32,f32,f32->" }
@@ -1505,7 +1803,8 @@ function photos.draw(car, about) -- about: what the row you are on does, instead
     local room = Draw.width() - left
     local w = math.floor(math.min(room * 0.52, 832))
     local h, strip = math.floor(w / 2), 96
-    local x, y = math.floor(left + (room - w) / 2), math.floor((1080 - h - strip) / 2)
+    -- In the middle, but not over the game's notices: they take up the last 415 on the right
+    local x, y = math.floor(math.max(left + 24, math.min(left + (room - w) / 2, Draw.width() - 440 - w))), math.floor((1080 - h - strip) / 2)
     local p = photos.get(car.id)
     if p then -- nothing behind it: the game may draw our panel and its picture in any order
         local wide = Draw.width()
@@ -1516,15 +1815,15 @@ function photos.draw(car, about) -- about: what the row you are on does, instead
         Draw.rect(x, y, w, h + strip, colors.panel)
     end
     if photos.missing[car.id] then
-        Draw.text("No picture yet", x + w / 2, y + h / 2 - 8, { size = Draw.cap_size(16, face), face = face,
+        Draw.text(cfg.t("No picture yet"), x + w / 2, y + h / 2 - 8, { size = Draw.cap_size(16, face), face = face,
             color = colors.footer, capline = true, align = "center" })
     end
     Draw.text(car.name, x + 24, y + h + 22, { size = Draw.cap_size(18, face), face = face, color = colors.text,
         capline = true, max_width = w - 220 })
     Draw.text(money(car.price), x + w - 24, y + h + 22, { size = Draw.cap_size(18, face), face = face,
         color = colors.text, capline = true, align = "right" })
-    Draw.text(about or car.own and "Example picture: your car can look different."
-        or car.used and "Example picture: color and wear can be different." or "The color can be different.",
+    Draw.text(cfg.t(about or car.own and "Example picture: yours can look different."
+        or car.used and "Example picture: color and wear can be different." or "The color can be different."),
         x + 24, y + h + 60, { size = Draw.cap_size(13, face), face = face, color = about and colors.text or colors.footer,
         capline = true, max_width = w - 48 })
 end
@@ -1770,29 +2069,33 @@ end
 -- What is worth keeping of a car that was just stolen. Whether it can be found is settled now, but not
 -- told yet. nil if it is gone for good and there is no tracker to say so.
 local function stolen_car(r, name)
-    local tracked, found = book.gps[r.item] == true, false
+    local tracked, found = book.gps[r.item] ~= nil, false
     if tracked then
-        found = math.random() < GPS_FINDS
+        found = math.random() < GPS_FINDS[book.gps[r.item]] or cfg.gps_sure
     else
         found = math.random() < TIP
     end
+    local luck = found and "luck yes" or "luck no"
     if type(r.id) ~= "string" or type(r.model) ~= "string" or r.model == NO_ITEM or #book.thefts >= THEFTS_LIMIT then
         found = false
     end
-    say(string.format("the %s is stolen, tracker %s, can be found: %s", name, tracked and "yes" or "no", found and "yes" or "no"))
+    say(string.format("the %s is stolen, tracker %s, can be found: %s (%s, model %s, others missing %d)", name,
+        not tracked and "no" or book.gps[r.item] == 2 and "advanced" or "normal", found and "yes" or "no", luck, tostring(r.model), #book.thefts))
     local slot = free_slot()
     if not book_ok or slot == nil or not (found or tracked and #book.thefts < THEFTS_LIMIT) then
         return nil, tracked
     end
     local weapon = tonumber(tostring(r.weapon), 16) or 0
     weapon = cfg.weapons[weapon] and weapon or 0
+    local gang = math.random()
     local t = { slot = slot, state = HIDING, left = HUNT_WAIT[1] + math.random() * (HUNT_WAIT[2] - HUNT_WAIT[1]),
         luck = (found and 1 or 0) + (tracked and 2 or 0), -- who the robber is, and what they wear: one number in the save, face + 8 * outfit
         face = (tonumber(tostring(r.face), 16) or 0) + 8 * (tonumber(tostring(r.outfit), 16) or 0),
-        friend = math.random() < TWO_THIEVES and 1 or 0, guns = weapon, cash = math.floor(tonumber(r.sum) or 0), wrecks = 0, worn = 0,
+        friend = gang < cfg.gang[1] + cfg.gang[2] and 1 or 0, guns = weapon, cash = math.floor(tonumber(r.sum) or 0), wrecks = 0, worn = 0,
         item = r.item, id = tostring(r.id), model = tostring(r.model), name = name, parts = tostring(r.parts or ""), retry = 0 }
     if t.friend == 1 then
         t.guns = weapon + 16 * cfg.weapon(math.floor(math.random() * 100))
+        t.third = gang >= cfg.gang[1] and cfg.weapon(math.floor(math.random() * 100)) or nil
     end
     for _, w in ipairs(book.wrecks) do
         if w.item == r.item then
@@ -1810,7 +2113,8 @@ end
 
 local function ask_hunt(t)
     t.retry = clock + HUNT_RETRY
-    vise.events.emit("dealership7.ask", string.format("hunt|%s|%s|%x|%x|%x|%x|%d|%s", t.item, t.model, t.face % 8, t.face // 8, t.friend, t.guns, t.cash, t.parts))
+    vise.events.emit("dealership7.ask", string.format("hunt|%s|%s|%x|%x|%x|%x|%d|%s", t.item, t.model, t.face % 8, t.face // 8,
+        t.friend + (t.third and 1 or 0), t.guns + 256 * (t.third or 0), t.cash, t.parts))
 end
 
 local function give_up(t)
@@ -1937,12 +2241,13 @@ end
 -- A tracker was bought, or not.
 local function fitted(d, result, text)
     if result.ok and d.seen == book_seen then
-        book.gps[string.sub(d.line, 5)] = true
+        local item, which = string.match(d.line, "^gps|(%x+|%x+)|(%d)")
+        book.gps[item] = which == "0" and 1 or 2
         book_dirty = true
-        tell("GPS tracker fitted: " .. d.name .. ".")
+        tell((which == "0" and "GPS tracker fitted: " or "Advanced tracker fitted: ") .. d.name .. ".")
         -- Back to the page it was bought on (HoodRaticus), with the new balance.
         todo = function()
-            cfg.back = { item = string.sub(d.line, 5), tab = cfg.gps_tab or 3 }
+            cfg.back = { item = item, tab = cfg.gps_tab or 3 }
             open_store()
         end
     else
@@ -2050,7 +2355,7 @@ vise.events.on("dealership7.hunt", function(h)
         tell("The robber has your " .. money(h.meters) .. ". Loot them to get it back.", t.item .. "+")
     elseif h.state == "clear" then
         hush(t.item)
-        tell("The " .. t.name .. " is free. Get in and drive it away.", t.item)
+        tell("The " .. t.name .. " is free. Take it and get away.", t.item)
     elseif h.state == "away" then
         hush(t.item)
         t.near = nil
@@ -2075,7 +2380,7 @@ local function take_out(name)
 end
 
 -- The pages under New Cars. The plugin gives the number (prices.h).
-local TYPES = { "Coupes & Sedans", "SUVs & Pickups", "Vans", "Muscle", "Classics", "Sports", "Supercars", "Off-Road" }
+local TYPES = { "Coupes & Sedans", "SUVs & Pickups", "Vans", "Muscle", "Classics", "Sports", "Supercars", "Off-Road", "Motorcycles" }
 
 -- VISE drops messages with more than 512 values in them, so the plugin sends each car as one text.
 local function unpack_list(list)
@@ -2123,22 +2428,25 @@ function cfg.load()
     cfg.speed = cfg.paces[kept.speed] and kept.speed or cfg.speed
     cfg.rob = cfg.odds[kept.rob] and kept.rob or cfg.rob
     cfg.icons = kept.icons ~= false
+    for _, l in ipairs(cfg.languages) do
+        cfg.lang = kept.lang == l[1] and l[1] or cfg.lang
+    end
     cfg.tested = TESTING and tonumber(kept.tested) or 0
 end
 
 function cfg.save()
     local ok, why = pcall(function()
-        vise.storage.set("settings", { open = cfg.open, yes = cfg.yes, no = cfg.no, speed = cfg.speed, rob = cfg.rob, icons = cfg.icons, tested = TESTING and cfg.tested or nil })
+        vise.storage.set("settings", { open = cfg.open, yes = cfg.yes, no = cfg.no, speed = cfg.speed, rob = cfg.rob, icons = cfg.icons, lang = cfg.lang, tested = TESTING and cfg.tested or nil })
     end)
-    say(string.format("settings: keys %x %x %x, speed %d, robberies %d, icons %s%s", cfg.open, cfg.yes, cfg.no, cfg.speed, cfg.rob,
-        tostring(cfg.icons), ok and "" or ". NOT kept: " .. string.sub(tostring(why), 1, 100)))
+    say(string.format("settings: keys %x %x %x, speed %d, robberies %d, icons %s, language %s%s", cfg.open, cfg.yes, cfg.no, cfg.speed, cfg.rob,
+        tostring(cfg.icons), cfg.lang, ok and "" or ". NOT kept: " .. string.sub(tostring(why), 1, 100)))
 end
 
 cfg.uses = { { "open", "Open Curbside" }, { "yes", "Buy or accept" }, { "no", "Decline" } }
 
 -- Waits for the new key. One that is still down from before has to be let go first.
 function cfg.ask_key(which, label, page)
-    cfg.wait = { which = which, label = label, page = page, up = {}, alert = UI.alert({ title = "Press a key",
+    cfg.wait = { which = which, label = label, page = page, up = {}, alert = cfg.alert({ title = "Press a key",
         body = "Press the new key for: " .. label .. ". It is " .. cfg.names[cfg[which]] .. " now. Use a letter, a number, an F key or "
             .. "the numpad, best one that the game and your other mods don't use.", hints = { { "B", "Cancel" } }, background = false, on_close = function()
             cfg.wait = nil
@@ -2205,6 +2513,11 @@ function cfg.key_page(from, parent, at)
 end
 
 function cfg.general_page()
+    local languages, now = { "Automatic" }, 1
+    for i, l in ipairs(cfg.languages) do
+        table.insert(languages, l[2])
+        now = cfg.lang == l[1] and i + 1 or now
+    end
     return menu("General", {
         UI.choice("Buyers come", { "Slower", "Normal", "Faster" }, cfg.speed, function(_, index)
             for _, a in ipairs(book.ads) do -- those on their way too
@@ -2230,6 +2543,11 @@ function cfg.general_page()
                 pins.name_row()
             end
         end),
+        UI.choice("Language", languages, now, function(_, index)
+            cfg.lang = index == 1 and "auto" or cfg.languages[index - 1][1]
+            cfg.lang_at = 0
+            cfg.save()
+        end),
     }, { footer = "The same for all your saves" })
 end
 
@@ -2237,7 +2555,7 @@ function cfg.help_page()
     local help = {}
     for _, topic in ipairs(HELP) do
         table.insert(help, UI.action(topic[1], function()
-            UI.alert({ title = topic[1], body = (string.gsub(topic[2], "hold Y%.", "hold " .. cfg.names[cfg.yes] .. ".")),
+            cfg.alert({ title = topic[1], body = (string.gsub(topic[2], "hold Y%.", "hold " .. cfg.names[cfg.yes] .. ".")),
                 hints = { { "A", "OK" } }, background = false })
         end, { id = "help " .. topic[1] }))
     end
@@ -2320,21 +2638,33 @@ end
 
 -- Under Sell a Car and in My Listings (HoodRaticus).
 local function gps_row(rows, list, id, name, tab) -- tab: the page it is on, 3 Sell a Car, 4 My Listings
-    if book.gps[id] then
-        table.insert(rows, UI.info("GPS tracker", "Fitted"))
-    elseif book_ok then
-        table.insert(rows, UI.action("Fit a GPS tracker", function()
-            if list.bank < GPS_PRICE then
-                explain("A tracker costs " .. money(GPS_PRICE) .. " and you have " .. money(list.bank) .. " in the bank.")
+    local has = book.gps[id]
+    if has then
+        table.insert(rows, UI.info("GPS tracker", has == 2 and "Advanced" or "Fitted"))
+    end
+    if has == 2 or not book_ok then
+        return
+    end
+    -- which: 0 the normal one, 1 the advanced one, 2 the advanced one instead of the normal one
+    local function offer(label, which, price)
+        table.insert(rows, UI.action(label, function()
+            if list.bank < price then
+                explain("A tracker costs " .. money(price) .. " and you have " .. money(list.bank) .. " in the bank.")
                 return
             end
-            confirm("Fit a GPS tracker?", money(GPS_PRICE) .. " comes out of your bank account. If the " .. name
-                .. " is stolen, the tracker finds it about " .. math.floor(GPS_FINDS * 100 + 0.5)
+            confirm(label .. "?", money(price) .. " comes out of your bank account. If the " .. name
+                .. " is stolen, the tracker finds it about " .. math.floor(GPS_FINDS[which == 0 and 1 or 2] * 100 + 0.5)
                 .. "% of the time. It works for one theft.", "Buy", function()
                     cfg.gps_tab = tab
-                    send_deal("gps|" .. id, name)
+                    send_deal("gps|" .. id .. "|" .. which, name)
                 end)
-        end, { id = "gps", badge = money(GPS_PRICE) }))
+        end, { id = "gps" .. which, badge = money(price) }))
+    end
+    if has then
+        offer("Upgrade the tracker", 2, cfg.gps_advanced - GPS_PRICE)
+    else
+        offer("Fit a GPS tracker", 0, GPS_PRICE)
+        offer("Fit an advanced tracker", 1, cfg.gps_advanced)
     end
 end
 
@@ -2375,7 +2705,7 @@ local function show_store(list)
         by_item[id] = car
         local pictured = { id = ids[name] or "none", name = name, price = price, own = true }
         table.insert(sell, UI.action(name, function(from)
-            local rows = { UI.info("Accidents", wrecks == 0 and "Clean" or wreck_words(wrecks)) }
+            local rows = { UI.info("Accidents", wrecks == 0 and (cfg.words and "None" or "Clean") or wreck_words(wrecks)) }
             local title, honest = car[9], 0
             for i, fair in ipairs(car[7]) do
                 if title == "Clean" or i % 2 == 1 then -- what it brings without a lie
@@ -2411,7 +2741,7 @@ local function show_store(list)
                 end
                 local function sure()
                     confirm("Sell the " .. name .. "?", pays .. money(price) .. " into your bank account. "
-                        .. "The car is gone for good, with anything left in its trunk. Stand next to it, with nobody inside.", "Sell", function()
+                        .. "It is gone for good, with anything left inside. Stand next to it, with nobody inside.", "Sell", function()
                             send_deal(string.format("sell|%s|%d", id, price), name)
                         end)
                 end
@@ -2494,7 +2824,7 @@ local function show_store(list)
                         return
                     end
                     confirm("Hand over the " .. a.name .. "?", "You get " .. money(a.ask) .. " " .. where .. ". "
-                        .. "The car is gone for good, with anything left in its trunk. "
+                        .. "It is gone for good, with anything left inside. "
                         .. (pay and "Stand next to it at the meeting, with nobody inside." or "Stand next to it, with nobody inside."),
                         "Hand over", function()
                             hand_over(a, pay)
@@ -2557,6 +2887,12 @@ local function show_store(list)
             UI.replace(from, page)
             cfg.deal_page = page
         end, { id = "ad" .. a.item, badge = status, car = pictured }))
+    end
+    for i, row in ipairs(ads) do -- the one you are sitting in comes first, as under Sell a Car (HoodRaticus)
+        if list.driven and list.sell[1] and row.id == "ad" .. list.sell[1][1] then
+            table.insert(ads, 1, table.remove(ads, i))
+            break
+        end
     end
     local stolen = stolen_rows()
     local kinds = {}
@@ -2727,7 +3063,7 @@ end
 
 local function draw_choice(words, letter, time, y)
     local H, Draw = UI.look.hints, UI.draw
-    letter = string.upper(letter)
+    letter, words = string.upper(letter), cfg.t(words)
     local dark, high = { 2, 2, 4, 1 }, 38
     local size, right = Draw.cap_size(22, "heavy"), Draw.width() - 60
     local box = #letter == 1 and high or math.ceil(Draw.measure(letter, Draw.cap_size(20, "heavy"), "heavy")) + 20
@@ -2833,7 +3169,7 @@ vise.events.on("dealership7.rob", function(r)
         tell("You take back " .. money(r.sum) .. ".")
         return
     elseif r.state == "lost" then
-        tell("They got away with your " .. money(r.sum) .. ".")
+        tell("The " .. money(r.sum) .. " you paid is gone.") -- they left with it, or you left without looting them
         return
     end
     if robbed == nil or robbed.item ~= r.item then
@@ -2853,10 +3189,10 @@ vise.events.on("dealership7.rob", function(r)
     if r.state == "shoot" then
         shout(r.text == "knife" and "They come at you with a knife!" or "They shoot at you!")
     elseif r.state == "leaves" then
-        shout("\"Idiot.\" They take your car!")
+        shout("\"Idiot.\" They take your ride!")
         tell("Stop them and you keep it.")
     elseif r.state == "ran" then
-        shout("You ran. They take your car!")
+        shout("You ran. They take your ride!")
     elseif r.state == "away" then
         -- Only if this is still the same save. Loading another one clears "robbed" here.
         check_book()
@@ -2878,17 +3214,17 @@ vise.events.on("dealership7.rob", function(r)
     elseif r.state == "flees" then
         robbery_over()
         shout("They see your gun and run.")
-        tell("You keep the car. Your ad is still up.")
+        tell("You keep your ride. Your ad is still up.")
     elseif r.state == "down" then
         robbery_over()
-        shout("The robber is down. You keep the car.")
+        shout("The robber is down. You keep your ride.")
         if has > 0 then
             tell("Loot them to get your " .. money(has) .. " back.")
         end
         tell("Your ad is still up.")
     elseif r.state == "kept" then
         robbery_over()
-        shout("The robber runs. You keep the car.")
+        shout("The robber runs. You keep your ride.")
         if has > 0 then
             tell("They still have your " .. money(has) .. ".")
         end
@@ -3189,6 +3525,7 @@ end
 
 vise.on_tick(function(dt)
     clock = clock + (dt or 0)
+    cfg.clock = clock
     if not vise.native.available() then
         return
     end

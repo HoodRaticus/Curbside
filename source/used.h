@@ -77,7 +77,7 @@ static int worse_than_claimed(int engine, int body, int shown) { return engine +
 static int lot_row(int slot)
 {
     int row = slot / LOT_SLOT - 1;
-    return slot >= LOT_SLOT && row < (int)COUNT(PRICES) && PRICES[row].kind != BIKE ? row : -1;
+    return slot >= LOT_SLOT && row < (int)COUNT(PRICES) ? row : -1;
 }
 
 static int good_slot(int slot) { return (slot >= 0 && slot < USED_SLOTS) || lot_row(slot) >= 0; }
@@ -127,7 +127,7 @@ static const Price *check_used(int day, int slot, int64_t price)
 static const Price *check_new(uint32_t id, int64_t price)
 {
     const Price *car = price_of(id);
-    return car && car->kind != BIKE && (price == car->price || price == car->price + RUSH_FEE) ? car : 0;
+    return car && (price == car->price || price == car->price + RUSH_FEE) ? car : 0;
 }
 
 static void remember(uint32_t a, uint32_t b, int day, int slot, int worn)

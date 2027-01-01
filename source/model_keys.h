@@ -169,4 +169,13 @@ static const struct { uint64_t key; uint32_t id; } MODEL_KEYS[] = {
     {0x2559ba9e0e35b891ull, 0x9b4bfea3u}, /* trotter */
     {0x2d3ad15fd56bcbc0ull, 0x6262bba5u}, /* voyager */
     {0x96e180fbd7265f71ull, 0x1339d759u}, /* yougaxl */
+    {0x303fce14bf767611ull, 0xb4b2c12fu}, /* alvinov1 */
+    {0x074c429dde950bc5ull, 0x0881c14eu}, /* sfb1000 */
+    {0x3e6c5cf47eb6609dull, 0x0846f0b1u}, /* lectro */
+    {0x9e726dffc8d22decull, 0xf703a778u}, /* sovereign107 */
+    {0xa31effe428b7274cull, 0x77ff1497u}, /* nightblade2 */
+    {0x5cc62112f58b4e42ull, 0x2fd02b02u}, /* ragno */
+    {0xa4e829b7e368ef47ull, 0x9a481610u}, /* nimbe */
+    {0xc63881012176a9d4ull, 0x1020a4ccu}, /* enduro */
+    {0x64c00b97dcd65192ull, 0xeee54143u}, /* aphid */
 };

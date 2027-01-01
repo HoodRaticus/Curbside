@@ -4,11 +4,11 @@
 
 <p align="center">by HoodRaticus</p>
 
-<p align="center"><b>Buy and sell cars in GTA 6 story mode, on your phone or at the game's own dealerships.</b></p>
+<p align="center"><b>Buy and sell cars and motorcycles in GTA 6 story mode, on your phone or at the game's own dealerships.</b></p>
 
 ![New cars in the Curbside app, with a picture and price](images/new-cars.jpg)
 
-Browse 158 new cars on the in-game phone, hunt for a bargain on the used car list, or walk onto one of 11 lots around Leonida and buy the car in front of you. When you get tired of a car, sell it on the spot, or meet a private buyer who pays more. Just remember that not everyone is as nice as they sound.
+Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain on the used car list, or walk onto one of 11 lots around Leonida and buy the car in front of you. When you get tired of your ride, sell it on the spot, or meet a private buyer who pays more. Just remember that not everyone is as nice as they sound.
 
 **[Download the latest version](../../releases/latest)**
 
@@ -17,14 +17,15 @@ Browse 158 new cars on the in-game phone, hunt for a bargain on the used car lis
 
 ## Features
 
-- **Phone app.** New and used cars, with the game's own pictures and prices based on the real cars behind them.
+- **Phone app.** New cars, used cars and motorcycles, with the game's own pictures and prices based on the real cars behind them.
 - **11 dealerships on the map.** Stand next to a car that is for sale, see its price and hold **Y** to buy it.
 - **Used cars** with mileage, condition and a title. The list changes every night at midnight.
 - **Delivery.** Free the next morning, or $250 for a rush delivery that takes about 30 seconds.
-- **Sell your cars.** Take Sell With A Click's money at once, or list the car and meet a buyer somewhere in the city.
+- **Sell your cars and motorcycles.** Take Sell With A Click's money at once, or place an ad and meet a buyer somewhere in the city.
 - **Sell stolen cars.** Register one at Pay 'n' Spray first. Then be honest about the title, or lie and hope nobody checks. Five Finger Autos buys it with no questions asked.
 - **Car history.** Crashes stay on a car's record and lower its price.
-- **GPS tracker.** You can fit one to your car, just in case.
+- **GPS trackers.** Fit the normal or the advanced one, just in case.
+- **Five languages.** English, German, French, Spanish and Portuguese. Curbside follows your game, or you pick one.
 - **Settings.** Change the keys, how fast buyers come and how often robberies happen, or turn the map icons off.
 - **Part of your save.** Orders, listings and car history are kept inside your story save.
 
@@ -86,14 +87,16 @@ You can change Numpad +, Y and Q in the app under **Settings**, **Key bindings**
 ## Good to know
 
 - You need money in the bank, a free garage space, and no more than one car out of the garage to buy.
-- You can sell cars you bought from Curbside, stolen cars you registered, and five cars from the story: the Coquette '64, Hustler, Gauntlet Hellfire, Kamacho and Jugular. Curbside warns you before you sell a story car, because you can't get it back.
+- You can sell cars and motorcycles you bought from Curbside, stolen ones you registered, and five cars from the story: the Coquette '64, Hustler, Gauntlet Hellfire, Kamacho and Jugular. Curbside warns you before you sell a story car, because you can't get it back.
 - Only one stolen street car can be for sale at a time.
 - Curbside doesn't deal in buses, aircraft, or police, army and rescue vehicles.
 - Every car comes as a plain version of its model. Rims or trim can differ a little from the one you see on the lot.
 - The Voyager has no picture yet, and the Reynolds Kit Car can't be bought.
+- Motorcycles are always new. There are none on the used car list or at the dealerships.
+- The translations were made by machine. If something sounds wrong in your language, please [open an issue](../../issues). Each language is one text file in `scripts/lib`.
 - PandaMart can stay installed next to it.
 
-**Coming up:** motorcycles, work trucks, and a lot more. This is only the beginning, with plenty of bigger things in the pipeline.
+**Coming up:** work trucks and a lot more. This is only the beginning, with plenty of bigger things in the pipeline.
 
 ## Something went wrong?
 
@@ -107,7 +110,7 @@ If a message says you paid but got no car, or lost a car without being paid, **d
 
 ## Remove
 
-Take down your listings, cancel your orders and save. Close the game, then delete `plugins\curbside.asi` and the six files in `scripts` that start with `curbside`. Your settings are in `scripts\.data\curbside.json`, which you can delete too. Cars you bought stay yours.
+Take down your listings, cancel your orders and save. Close the game, then delete `plugins\curbside.asi` the six files in `scripts` that start with `curbside`, and the four in `scripts\lib` that start with `curbside_`. Leave the other files in `lib` alone: they belong to VISE and other mods. Your settings are in `scripts\.data\curbside.json`, which you can delete too. Cars you bought stay yours.
 
 ## Credits
 

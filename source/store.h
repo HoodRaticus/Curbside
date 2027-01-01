@@ -21,7 +21,7 @@
  *   key|1 or key|2           press accept or back on the game's phone (keys.h)
  * "dealership7.meet" says how a meeting goes: set, none, here, hello (you are next to the buyer), alone, angry (the car was
  * crashed on the way) or lost.
- *   gps|item|item            buy a GPS tracker for a car, answered by "dealership7.result"
+ *   gps|item|item|which      buy a GPS tracker for a car (0 normal, 1 advanced, 2 advanced for normal), answered by "dealership7.result"
  *   hunt|item|item|model|model|face|outfit|friends|weapons|cash|parts   a stolen car was found: mark it on the map (hunt.h)
  *                            (weapons: the robber's + 16 * the friend's, see guns.h)
  *   unhunt                   it is no longer looked for
@@ -339,26 +339,28 @@ static void find_supply(void)
 
 /* VISE drops a message with more than 512 values in it (1.21's list had about 590, so the store never opened).
  * So each car is one text here, with "|" between its parts, and the script takes them apart. All new cars share one text (16 KB at most). */
-/* The car the player is sitting in comes first under Sell a Car (HoodRaticus). wrecks.h knows which one that is. */
-static void driven_first(void)
+/* The car the player is sitting in comes first under Sell a Car (HoodRaticus). wrecks.h knows which one that is.
+ * Returns whether there is one: then the script puts it first in My Listings too. */
+static int driven_first(void)
 {
-    for (int i = 1; ride.ours && i < car_count; i++) {
+    for (int i = 0; ride.ours && i < car_count; i++) {
         if (cars[i].item_a != ride.a || cars[i].item_b != ride.b) continue;
         Car driven = cars[i];
         for (; i > 0; i--) cars[i] = cars[i - 1];
         cars[0] = driven;
-        return;
+        return can_sell(&driven) && price_of(driven.id);
     }
+    return 0;
 }
 
 static void send_list(void)
 {
     uint32_t inventory;
-    int comma = 0;
+    int comma = 0, driven = 0;
     reply_len = 0;
     const char *why = collect(&inventory);
     if (!why && !normal_inventory(inventory)) why = "FAIL not your normal inventory. Finish the mission first";
-    if (!why) { find_supply(); find_unseen(); driven_first(); }
+    if (!why) { find_supply(); find_unseen(); driven = driven_first(); }
     int64_t bank = why ? 0 : bank_cash();
     int day = why ? 0 : today();
     if (!why && failed) why = "FAIL could not read your bank, the date or the car list";
@@ -374,7 +376,8 @@ static void send_list(void)
     int before_us = failed;
     int here = meet.on && meet.told && player_place(me) && meters_between(me, meet.spot) <= ARRIVED;
     failed = before_us;
-    put(here ? "{\"here\":true,\"bank\":" : "{\"bank\":"); /* here: at the buyer, so the app opens on that car */
+    put(here ? "{\"here\":true," : "{"); /* at the buyer, so the app opens on that car */
+    put(driven ? "\"driven\":true,\"bank\":" : "\"bank\":"); /* the first one to sell is the one they are sitting in */
     put_number(bank);
     put(",\"day\":");
     put_number(day);
@@ -382,7 +385,7 @@ static void send_list(void)
     put_number(RUSH_FEE);
     put(",\"buy\":\"");
     for (size_t i = 0; i < COUNT(PRICES); i++) {
-        if (!supplied[i] || PRICES[i].kind == BIKE || PRICES[i].kind == DEALER_ONLY) continue;
+        if (!supplied[i] || PRICES[i].kind == DEALER_ONLY) continue;
         if (comma++) put(";");
         put_hex(PRICES[i].id);
         put("|");
@@ -496,7 +499,8 @@ static int read_hunt(const char **p, const char *end)
     static Stolen s;
     uint64_t v[9];
     for (int i = 0; i < 8; i++) if (!field(p, end, 16, &v[i]) || v[i] >> 32) return 0;
-    if (!field(p, end, 10, &v[8]) || v[4] >= COUNT(BUYERS) || v[6] > 1 || v[7] > 255 || v[7] % 16 >= COUNT(WEAPONS) || v[7] / 16 >= COUNT(WEAPONS) || v[8] > MOST_SUM || !(v[2] | v[3])) return 0;
+    if (!field(p, end, 10, &v[8]) || v[4] >= COUNT(BUYERS) || v[6] >= GANG || v[7] >> 4 * GANG || v[8] > MOST_SUM || !(v[2] | v[3])) return 0;
+    for (int i = 0; i < GANG; i++) if ((v[7] >> 4 * i & 15) >= COUNT(WEAPONS)) return 0;
     if (!parts_field(p, end, &s.look)) return 0;
     s.a = (uint32_t)v[0];
     s.b = (uint32_t)v[1];
@@ -504,8 +508,7 @@ static int read_hunt(const char **p, const char *end)
     s.face = (int)v[4];
     s.outfit = (uint32_t)v[5];
     s.friends = (int)v[6];
-    s.weapons[0] = (int)v[7] % 16;
-    s.weapons[1] = (int)v[7] / 16;
+    for (int i = 0; i < GANG; i++) s.weapons[i] = (int)(v[7] >> 4 * i & 15);
     s.cash = (int64_t)v[8];
     hunt_ask = s;
     return 1;
@@ -540,7 +543,7 @@ static void VISE_CALL on_ask(void *user, vise_str_view_t name, vise_str_view_t t
     else if (starts(&p, end, "take") && field(&p, end, 16, &a) && field(&p, end, 16, &b)) kind = 't';
     else if (starts(&p, end, "pay") && field(&p, end, 10, &a) && a < 2) kind = 'y';
     else if (starts(&p, end, "refuse") && field(&p, end, 10, &a) && a < 2) kind = 'n';
-    else if (starts(&p, end, "gps") && field(&p, end, 16, &a) && field(&p, end, 16, &b)) kind = 'g';
+    else if (starts(&p, end, "gps") && field(&p, end, 16, &a) && field(&p, end, 16, &b) && field(&p, end, 10, &price) && price < 3) kind = 'g';
     else if (starts(&p, end, "back") && field(&p, end, 16, &a)) kind = 'a';
     else if (starts(&p, end, "hunt") && read_hunt(&p, end)) kind = 'j';
     else if (starts(&p, end, "unhunt")) kind = 'z';
@@ -606,7 +609,7 @@ static void store_tick(void)
     if (step != IDLE) { send_result(0, "Still finishing the last deal. Try again in a moment", 0); return; }
     if (kind == 'm') { start_meet(wanted.a, wanted.b, (int)wanted.price); return; }
     if (kind == 'r') { start_rob(wanted.a, wanted.b, wanted.price, wanted.claims, wanted.cash, wanted.fights, wanted.weapon); return; }
-    if (kind == 'g') { start_gps(wanted.a, wanted.b); return; }
+    if (kind == 'g') { start_gps(wanted.a, wanted.b, (int)wanted.price); return; }
     if (kind == 'a') { start_back(price_of(wanted.a)); return; }
     if (kind == 'b') start_buy(check_new(wanted.a, wanted.price), wanted.price);
     else if (kind == 'u') start_buy(check_used((int)wanted.a, (int)wanted.b, wanted.price), wanted.price);

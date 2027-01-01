@@ -468,7 +468,7 @@ static void look_beside(const uint64_t ped[2], const float me[4], double since)
     if (s->sale == MAYBE && sticker < 0) return;
     if (s->sale == MAYBE) s->sale = sticker ? SOLD : NOT_SOLD;
     const Price *p = price_of_model(s->body.model);
-    int ours = p && s->sale && OPEN[visit.at] && p->kind != BIKE, can = ours && can_supply(p->id);
+    int ours = p && s->sale && OPEN[visit.at], can = ours && can_supply(p->id);
     int worn = can && used_here(s, p), day = worn ? today() : 0, slot = worn ? lot_slot(s, p) : 0;
     if (failed) can = worn = 0;
     failed = 0;

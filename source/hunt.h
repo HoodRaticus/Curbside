@@ -2,7 +2,7 @@
  *
  * The stolen car itself is gone for good, like a sold one. The script keeps what it was, rolls every chance
  * and says when it is found. This part marks a place on the map, and once the player is near it makes a car
- * like it, with the robber next to it and maybe a friend. They shoot when the player comes close, aims,
+ * like it, with the robber next to it and maybe one or two friends. They shoot when the player comes close, aims,
  * fires or gets in. Then:
  * - driven away from there: the player has it back. When they get out, the script asks for one in the
  *   garage (start_back), and once that is there this one fades away. Left standing, it was taken for a third
@@ -49,7 +49,9 @@ typedef struct {
     uint64_t ped[2];
 } Thug;
 
-typedef struct { uint32_t a, b, outfit; uint64_t model; int face, friends, weapons[2]; int64_t cash; Outfit look; } Stolen;
+#define GANG 3 /* the robber and up to two friends (HoodRaticus: two was too easy) */
+
+typedef struct { uint32_t a, b, outfit; uint64_t model; int face, friends, weapons[GANG]; int64_t cash; Outfit look; } Stolen;
 
 static struct {
     enum { NO_HUNT, MARKED, CAR_COMING, THUGS_COMING, GUARDED, FIGHT, FREE_CAR, DRIVEN, LEFT_IT } stage;
@@ -62,15 +64,16 @@ static struct {
     double wait, time, left, deleted;
     Body car;
     Dresser dresser;
-    Thug thugs[2];
-    int friend_face; /* the robber has the face of the robbery, the friend any */
+    Thug thugs[GANG];
+    int friend_face; /* the robber has the face of the robbery, the friends any */
     Clothes clothes;
 } hunt;
 static Stolen hunt_ask;      /* left by on_ask */
 static int loading_save;    /* what the scripts keep is another save's now */
 static int32_t hunt_asked;   /* 1 start, 2 stop, 3 another save was loaded */
 static uint32_t late_car;    /* a car asked for by a hunt that is over */
-static uint32_t late_thugs[2];
+static uint32_t late_thugs[GANG];
+static int any_late(void) { for (int i = 0; i < GANG; i++) if (late_thugs[i]) return 1; return 0; }
 
 static void send_hunt(const char *state, const char *text, int meters);
 
@@ -151,10 +154,10 @@ static void find_curb(void)
 static void find_post(int i, float at[4])
 {
     static const float POST[][2] = {{2.5f, 1.5f}, {2.5f, -1.5f}, {2, 3.5f}, {2, -3.5f}, {0, 3.8f}, {0, -3.8f}, {-2.5f, 1.5f}, {-2.5f, -1.5f}};
+    static const float NONE_CLEAR[GANG][2] = {{0, 3.8f}, {0, -3.8f}, {0, 5.3f}}; /* the nose or tail, the car got there too */
     float x = sine(hunt.heading + 1.5707963f), y = sine(hunt.heading);
-    const Thug *other = &hunt.thugs[!i];
     for (int k = 0; k <= (int)COUNT(POST); k++) {
-        const float *post = POST[k < (int)COUNT(POST) ? k ^ i : 4 + i]; /* none is clear: the nose or tail, the car got there too */
+        const float *post = k < (int)COUNT(POST) ? POST[k ^ i] : NONE_CLEAR[i];
         float side = hunt.side * post[0], ground;
         at[0] = hunt.at[0] + side * x - post[1] * y;
         at[1] = hunt.at[1] + side * y + post[1] * x;
@@ -165,8 +168,13 @@ static void find_post(int i, float at[4])
             if (ground_under(at, &ground)) at[2] = ground;
             return;
         }
-        float dx = at[0] - other->place[0], dy = at[1] - other->place[1];
-        if ((other->state == ASKED || other->state == THERE) && dx * dx + dy * dy < 1) continue;
+        int taken = 0;
+        for (int o = 0; o < GANG; o++) {
+            const Thug *other = &hunt.thugs[o];
+            float dx = at[0] - other->place[0], dy = at[1] - other->place[1];
+            taken |= o != i && (other->state == ASKED || other->state == THERE) && dx * dx + dy * dy < 1;
+        }
+        if (taken) continue;
         if (!open_place(hunt.at, at, hunt.car.handle)) continue;
         if (k) hunt_say("not every place at the car is clear, so they take place ", k + 1, "");
         return;
@@ -183,7 +191,7 @@ static void ask_thug(int i)
     for (int k = 0; k < 4; k++) t->place[k] = at[k];
     at[2] += 1;
     c.arg_count = 4;
-    c.args[0] = BUYERS[i ? hunt.friend_face : hunt.what.face];
+    c.args[0] = BUYERS[i ? (hunt.friend_face + (i - 1) * 3) % (int)COUNT(BUYERS) : hunt.what.face];
     if (!i) clothes_ask(&hunt.clothes, BUYERS[hunt.what.face], hunt.what.outfit);
     put_place(&c, 1, at);
     c.args[3] = bits(hunt.heading);
@@ -302,7 +310,7 @@ static int thug_down(Thug *t, double dt)
 
 static void drop_thugs(int all)
 {
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < GANG; i++) {
         Thug *t = &hunt.thugs[i];
         if (t->state == ASKED) { late_thugs[i] = t->request; t->state = NOT_YET; }
         if (t->state != THERE) continue;
@@ -403,7 +411,7 @@ static void start_hunt(void)
     hunt.wait = hunt.time = hunt.left = 0;
     hunt.car.entity = 0;
     hunt.friend_face = roll((int)(meet_clock * 100), (int)meet.seed, 23, (int)COUNT(BUYERS));
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < GANG; i++) {
         static const Thug nobody;
         hunt.thugs[i] = nobody;
         hunt.thugs[i].made = i <= hunt.what.friends;
@@ -411,7 +419,7 @@ static void start_hunt(void)
     }
     hunt.blip = mark_place(hunt.spot);
     hunt.routed = 1;
-    hunt_say("a place ", away, hunt.what.friends ? " meters away, two of them" : " meters away, the robber alone");
+    hunt_say("a place ", away, hunt.what.friends > 1 ? " meters away, three of them" : hunt.what.friends ? " meters away, two of them" : " meters away, the robber alone");
     hunt_say("it stands in this kind of place: ", -1, place_name(hunt.place));
     look_line("to give it: ", hunt.what.look.n, " parts", -1, "");
     send_hunt("set", "", away);
@@ -521,7 +529,7 @@ static void car_comes(void)
 static void thugs_come(double dt)
 {
     int waiting = 0;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < GANG; i++) {
         Thug *t = &hunt.thugs[i];
         if (!t->made || t->state == THERE || t->state == BEATEN) continue;
         t->time += dt;
@@ -537,7 +545,8 @@ static void thugs_come(double dt)
         waiting = 1;
     }
     if (waiting) return;
-    int n = (hunt.thugs[0].state == THERE) + (hunt.thugs[1].state == THERE);
+    int n = 0;
+    for (int i = 0; i < GANG; i++) n += hunt.thugs[i].state == THERE;
     hunt.stage = n ? GUARDED : FREE_CAR;
     hunt_say("at the car: ", n, "");
 }
@@ -545,8 +554,8 @@ static void thugs_come(double dt)
 static void start_shooting(const uint64_t me[2], const char *why)
 {
     hunt.stage = FIGHT;
-    for (int i = 0; i < 2; i++) if (hunt.thugs[i].state == THERE && !hunt.thugs[i].armed) give_gun(&hunt.thugs[i]);
-    for (int i = 0; i < 2; i++) if (hunt.thugs[i].state == THERE) {
+    for (int i = 0; i < GANG; i++) if (hunt.thugs[i].state == THERE && !hunt.thugs[i].armed) give_gun(&hunt.thugs[i]);
+    for (int i = 0; i < GANG; i++) if (hunt.thugs[i].state == THERE) {
         thug_attacks(&hunt.thugs[i], me);
         hunt.thugs[i].blind = HUNT_BLIND / 2;
     }
@@ -558,7 +567,7 @@ static void guard_step(const uint64_t me[2], const float mine[4])
 {
     int near = 9999, car = meters_to(&hunt.car);
     if (failed) return;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < GANG; i++) {
         float at[4];
         Thug *t = &hunt.thugs[i];
         if (t->state != THERE) continue;
@@ -579,7 +588,7 @@ static void guard_step(const uint64_t me[2], const float mine[4])
 static void fight_step(const uint64_t me[2], double dt)
 {
     int left = 0;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < GANG; i++) {
         Thug *t = &hunt.thugs[i];
         if (t->state != THERE) continue;
         int out = thug_down(t, dt);
@@ -747,7 +756,7 @@ static void hunt_step(double dt)
 static void late_ones(void)
 {
     uint64_t who[2];
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < GANG; i++) {
         if (!late_thugs[i]) continue;
         int state = buyer_state(late_thugs[i], who);
         if (state != 1) late_thugs[i] = 0;
@@ -765,7 +774,7 @@ static void late_ones(void)
 static void hunt_tick(double dt)
 {
     int asked = __atomic_exchange_n(&hunt_asked, 0, __ATOMIC_ACQ_REL);
-    if (!asked && !hunt.stage && !late_car && !late_thugs[0] && !late_thugs[1]) return;
+    if (!asked && !hunt.stage && !late_car && !any_late()) return;
     int before_us = failed;
     failed = 0;
     if (asked == 3) { /* a sale in the save before is no longer true */
@@ -782,7 +791,7 @@ static void hunt_tick(double dt)
         double since = hunt.wait;
         hunt.wait = 0;
         failed = 0;
-        if (late_car || late_thugs[0] || late_thugs[1]) late_ones();
+        if (late_car || any_late()) late_ones();
         failed = 0;
         if (hunt.stage) hunt_step(since);
     }

@@ -169,4 +169,13 @@ static const struct { uint32_t id; const char *name; } CAR_NAMES[] = {
     {0x9b4bfea3u, "trotter"},
     {0x6262bba5u, "voyager"},
     {0x1339d759u, "yougaxl"},
+    {0xb4b2c12fu, "alvinov1"},
+    {0x0881c14eu, "sfb1000"},
+    {0x0846f0b1u, "lectro"},
+    {0xf703a778u, "sovereign107"},
+    {0x77ff1497u, "nightblade2"},
+    {0x2fd02b02u, "ragno"},
+    {0x9a481610u, "nimbe"},
+    {0x1020a4ccu, "enduro"},
+    {0xeee54143u, "aphid"},
 };

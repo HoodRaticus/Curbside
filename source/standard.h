@@ -193,6 +193,15 @@ static const struct { uint32_t id, version; uint64_t parts; } STANDARD[] = {
     {0x629d02ccu, 0x3f8d1483u, 0x3de507c5110db2c7ull}, /* mambagt */
     {0x0d49a96au, 0x1f00fa3eu, 0x8bea140ae794ab26ull}, /* marshall */
     {0xfc4e8c1au, 0x2a259bc4u, 0xce3b74b42b380fccull}, /* vitello */
+    {0xb4b2c12fu, 0x25bae6d2u, 0xae74c301ca92b36full}, /* alvinov1 */
+    {0x0881c14eu, 0xe0c2b861u, 0x767d402c960af9dfull}, /* sfb1000 */
+    {0x0846f0b1u, 0x6c5c8214u, 0xdfc642328f8e8048ull}, /* lectro */
+    {0xf703a778u, 0x1a768284u, 0xd29c9e28fd032428ull}, /* sovereign107 */
+    {0x77ff1497u, 0xaac944e7u, 0x6987f093593d635cull}, /* nightblade2 */
+    {0x2fd02b02u, 0xeb21ffd1u, 0x7910c4f93156c161ull}, /* ragno */
+    {0x9a481610u, 0xd5d18c8fu, 0x1ced5ceffb0d54c9ull}, /* nimbe */
+    {0x1020a4ccu, 0xe649a389u, 0xc884f77541c69f12ull}, /* enduro */
+    {0xeee54143u, 0x2357786eu, 0xe47a3a8c702b07baull}, /* aphid */
 };
 
 /* before: how many parts it had, once the version was set and until that is checked.

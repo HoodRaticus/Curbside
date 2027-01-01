@@ -62,7 +62,8 @@ static int gadget;      /* a GPS tracker is bought, not a car */
 static int charged; /* the bank has been asked for this deal's money */
 static uint64_t spare_type[8] = {0, 0x1a1, 0x97d4e296cbede33aull, 0x09728d110abcull, 0, 0, 0, 0};
 
-#define GPS_PRICE 1000 /* HoodRaticus's price */
+#define GPS_PRICE 1000 /* HoodRaticus's prices */
+#define GPS_ADVANCED 2500
 
 static uint64_t pair(uint32_t low, uint32_t high) { return low | (uint64_t)high << 32; }
 

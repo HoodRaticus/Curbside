@@ -1,6 +1,7 @@
 HOW TO BUILD CURBSIDE
 
 curbside.luau, in the scripts folder of the release, is its own source code. VISE runs it as it is.
+The same goes for the languages, curbside_de, _es, _fr and _pt.luau in scripts\lib.
 
 curbside.asi is built from the files in this folder, on Windows with LLVM (clang and lld-link, made with 23.1.7).
 Run these in this folder:

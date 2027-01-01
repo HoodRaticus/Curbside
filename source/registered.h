@@ -92,7 +92,7 @@ static void find_unseen(void)
     for (int i = 0; i < car_count; i++) {
         const Car *c = &cars[i];
         const Price *price = price_of(c->id);
-        if (!c->serial || !price || price->kind == BIKE || shop_car(c) || !story_group || c->item_a == story_group || is_story(c->id, story_group)) continue;
+        if (!c->serial || !price || shop_car(c) || !story_group || c->item_a == story_group || is_story(c->id, story_group)) continue;
         if (title_of(c->item_a, c->item_b) & FROM_STREET) continue;
         set_title(c->item_a, c->item_b, title_of(c->item_a, c->item_b) | FROM_STREET | UNSEEN);
         street_log("REGISTERED without us seeing it:", c);

@@ -881,11 +881,11 @@ static const char *check_meeting(const float car_at[4])
     if (meet.on && floors_off(car_at)) return "Your buyer is on another floor";
     if (meet.state != STANDING)
         return meters_between(car_at, meet.spot) <= HAND_DISTANCE && meters_between(car_at, meet.spot) >= 0
-            ? 0 : "Drive the car to the meeting spot first";
+            ? 0 : "Drive it to the meeting spot first";
     if (!exists(meet.buyer) || is_dead(meet.buyer)) return "Your buyer is gone";
     if (!place_of(meet.buyer, at)) return "FAIL could not tell where the buyer is. Nothing was sold";
     int away = meters_between(car_at, at);
-    return away >= 0 && away <= HAND_DISTANCE ? 0 : "Bring the car closer to the buyer first";
+    return away >= 0 && away <= HAND_DISTANCE ? 0 : "Bring it closer to the buyer first";
 }
 
 /* ---- driving off ---- */
