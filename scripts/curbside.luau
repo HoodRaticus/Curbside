@@ -316,7 +316,7 @@ function cfg.alert(o)
     return UI.alert(o)
 end
 
-cfg.version = "1.5.1"
+cfg.version = "1.5.2"
 local APP = "curbside"
 local ICON = "curbside_icon.png"
 local TILE_RETRY = 10    -- seconds between tries to put the tile on the phone
@@ -429,8 +429,13 @@ end
 local NICE_WORDS = { "Can't wait to see it!", "Is it still for sale?", "I'll bring the money.", "Looks great!", "Need it for work." }
 local ODD_WORDS = { "Come alone.", "No questions, ok?", "Don't tell anyone.", "Need it tonight.", "Leave your phone." }
 -- Asking prices, in percent of the fair price, and how much longer each one takes.
-local ASKS = { { 90, 0.5, "Fast" }, { 95, 0.75, "Fairly fast" }, { 100, 1, "Normal speed" },
-    { 105, 2, "Slowly" }, { 110, 4, "Very slowly" } }
+local ASKS = { { 90, 0.5 }, { 95, 0.75 }, { 100, 1 }, { 105, 2 }, { 110, 4 } }
+-- The word for how fast a buyer comes: the asking price and the "Buyers come" setting together.
+function cfg.pace_word(pace)
+    pace = pace * cfg.paces[cfg.speed]
+    return pace < 0.5 and "Very fast" or pace == 0.5 and "Fast" or pace < 1 and "Fairly fast"
+        or pace == 1 and "Normal speed" or pace <= 2 and "Slowly" or "Very slowly"
+end
 local ANGRY = 0.9            -- what is left of the price when you crash on the way to the buyer
 local NOTICE_SIZE = 44   -- letters that fit on one of the game's notices
 local NOTICE_GAP = 5
@@ -2108,11 +2113,11 @@ local function ad_page(from, list, car)
     local lie, meet
     local claims, asks = 0, {}
     local apart = old and not meets(old) and NO_MEETING or 0
-    local pace = UI.info("Buyer comes", "") -- how fast, at this price
+    local pace = UI.info("Buyer comes", "") -- how fast, at this price and with the setting
     local price
     local function choose(index)
         price.index = index
-        pace.text = asks[index][3]
+        pace.text = cfg.pace_word(asks[index][2])
     end
     -- Prices are in steps of $50, so on a cheap car some of them are the same.
     local function work_out(percent)
