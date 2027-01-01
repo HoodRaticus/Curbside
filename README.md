@@ -21,7 +21,7 @@ Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain 
 - **Upgrades count.** Parts from the mod shop raise what a dealer or a private buyer pays. The app lists what each one adds.
 - **Used cars** with mileage, condition and a title. The list changes every night at midnight. A star marks a special edition that comes with upgrades.
 - **Delivery.** Free the next morning, or $250 for a rush delivery that takes about 30 seconds.
-- **Sell your cars and motorcycles.** Take Sell With A Click's money at once, or place an ad and meet a buyer somewhere in the city. Ask less and somebody comes sooner, ask more and it takes longer. The ad shows how fast.
+- **Sell your cars and motorcycles.** Take Sell With A Click's money at once, or place an ad and meet a buyer somewhere in the city. Ask less and somebody comes sooner, ask more and it takes longer. The ad shows how fast. But be careful who you sell to: not everyone is honest.
 - **Sell stolen cars.** Register one at Pay 'n' Spray first. Then be honest about the title, or lie and hope nobody checks. Five Finger Autos buys it with no questions asked.
 - **Car history.** Crashes stay on a car's record and lower its price.
 - **GPS trackers.** Fit the normal or the advanced one, just in case.
