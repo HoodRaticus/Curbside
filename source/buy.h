@@ -43,7 +43,7 @@ typedef struct {
 } Deal;
 
 /* One deal at a time, buying or selling. The last three are in remove.h. */
-typedef enum { IDLE, PAYING, ADDING, SETTING, MOVING, REFUNDING, REMOVING, PAID, CLEARING } Step;
+typedef enum { IDLE, PAYING, ADDING, SETTING, MOVING, REFUNDING, REMOVING, PAID, CLEARING, SWAPPING } Step; /* SWAPPING: trade.h */
 
 static Step step;
 static double step_time, poll_time;
@@ -60,6 +60,10 @@ static int giving_back; /* a stolen car was got back, so nothing is paid. See hu
 static int got_back;    /* and it is in the garage now */
 static int gadget;      /* a GPS tracker is bought, not a car */
 static int charged; /* the bank has been asked for this deal's money */
+/* A trade going on (trade.h): the new car is being bought, the old one has to go next, or is on its way out. */
+enum { T_BUYING = 1, T_WAITING, T_TAKING };
+static struct { int on, told; uint32_t a, b; int64_t value, price; const Price *old, *got; double time; } trade;
+static int traded; /* for the answer: the old car is gone */
 static uint64_t spare_type[8] = {0, 0x1a1, 0x97d4e296cbede33aull, 0x09728d110abcull, 0, 0, 0, 0};
 
 #define GPS_PRICE 1000 /* HoodRaticus's prices */
@@ -85,6 +89,9 @@ static void finish(int ok, const char *a, const char *b, const char *c)
     add(&l, c);
     next(IDLE);
     say(ok ? VISE_LOG_INFO : VISE_LOG_ERROR, l.text);
+    if (trade.on == T_BUYING && ok) { trade.on = T_WAITING; charged = 1; next(SWAPPING); return; }
+    traded = ok && trade.on == T_TAKING;
+    trade.on = 0;
     if (ok && giving_back) got_back = 1;
     giving_back = gadget = 0;
     if (stealing) { stealing = 0; rob_finished(ok, l.text); return; }
@@ -320,6 +327,11 @@ static void start_buy(const Price *car, int64_t price)
     add(&l, " for the ");
     add(&l, car->name);
     say(VISE_LOG_INFO, l.text);
+    if (!price) { /* a trade that covers it */
+        next(ADDING);
+        turned_down = !send_add();
+        return;
+    }
     int64_t taken = bank_move(BANK_DEBIT, price);
     charged = taken > 0;
     if (taken == price) { next(PAYING); return; }

@@ -209,6 +209,17 @@ static int64_t sale_price(const Car *item, const Price *car)
     return price / 10000 / 50 * 50;
 }
 
+/* In a trade (HoodRaticus): 77%, or 50% if it is worse than the seller said, with the same cut for wrecks. 0: dealers don't
+ * take stolen cars. */
+static int64_t trade_price(const Car *item, const Price *car)
+{
+    Worth w = worth_of(item, car);
+    if (w.street || w.stolen) return 0;
+    int64_t price = w.value * (w.worn ? 50 : 77) * (100 - wreck_cut(wrecks_of(item->item_a, item->item_b)));
+    if (w.caught) price = price * 3 / 4;
+    return price / 10000 / 50 * 50;
+}
+
 /* ---- ads: selling to a private buyer ----
  *
  * The fair price is 85% of the car's worth, or 60% with a secret, less the cut for

@@ -8,7 +8,7 @@
 
 ![New cars in the Curbside app, with a picture and price](images/new-cars.jpg)
 
-Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain on the used car list, or walk onto one of 11 lots around Leonida and buy the car in front of you. When you get tired of your ride, sell it on the spot, or meet a private buyer who pays more. Just remember that not everyone is as nice as they sound.
+Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain on the used car list, or walk onto one of 11 lots around Leonida and buy the car in front of you. When you get tired of your ride, trade it in, sell it on the spot, or meet a private buyer who pays more. Just remember that not everyone is as nice as they sound.
 
 **[Download the latest version](../../releases/latest)**
 
@@ -19,6 +19,7 @@ Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain 
 
 - **Phone app.** New cars, used cars and motorcycles, with the game's own pictures and prices based on the real cars behind them.
 - **11 dealerships on the map.** Stand next to a car that is for sale, see its price and hold **Y** to buy it.
+- **Trade-ins.** Trade your ride for another one, on the phone or on the lot, and only pay the difference. If yours is worth more, the rest goes into your bank account.
 - **Used cars** with mileage, condition and a title. The list changes every night at midnight.
 - **Delivery.** Free the next morning, or $250 for a rush delivery that takes about 30 seconds.
 - **Sell your cars and motorcycles.** Take Sell With A Click's money at once, or place an ad and meet a buyer somewhere in the city.
@@ -37,6 +38,8 @@ Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain 
 | ![Buying a used car at a dealership](images/dealership.jpg) | ![Mileage, condition and title before you buy](images/question.jpg) |
 | ![The settings: how fast buyers come, robberies, map icons](images/settings.jpg) | ![All 11 dealerships on the map](images/map.jpg) |
 
+![Trading in a car at a dealership: you only pay the difference](images/trade-in.jpg)
+
 ![A notice: a buyer wants your car](images/meeting.jpg)
 
 ## What you need
@@ -44,10 +47,10 @@ Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain 
 | | |
 |---|---|
 | Game | GTA 6 story mode on PC, build 1.0.2.1. On another build Curbside does not start. |
-| [VISE](https://github.com/letilav0/VISE) | Made and tested with 1.2.2. Version 1.2.5 works too, but on some launchers it [fills `vise.log` and can make the game stutter](https://github.com/letilav0/VISE/issues/736), even without mods. If that happens, use 1.2.2 or a newer version. |
-| Vodka Continued | Tested on 1.1.4 and 1.1.5 |
+| [VISE](https://github.com/letilav0/VISE) | Made and tested with 1.2.2. Version 1.2.5 works too, but on some launchers it [fills `vise.log` and can make the game stutter](https://github.com/letilav0/VISE/issues/736), even without mods. Version 1.2.6 fixes that, and is tested on Larp More Better 0.9.1. |
+| Vodka Continued | Tested on 1.1.4 and 1.1.5 with VISE 1.2.2. VISE 1.2.6 should work without issue there too. If you see something different, please [open an issue](https://github.com/HoodRaticus/Curbside/issues). |
 | Larp More Better 0.8 | Tested on 0.8.1 with VISE 1.2.2 |
-| Larp More Better 0.9 | Tested on 0.9.1 with VISE 1.2.2 |
+| Larp More Better 0.9 | Tested on 0.9.1 with VISE 1.2.2 and 1.2.6 |
 
 ## Install
 
@@ -88,6 +91,7 @@ You can change Numpad +, Y and Q in the app under **Settings**, **Key bindings**
 
 - You need money in the bank, a free garage space, and no more than one car out of the garage to buy.
 - You can sell cars and motorcycles you bought from Curbside, stolen ones you registered, and five cars from the story: the Coquette '64, Hustler, Gauntlet Hellfire, Kamacho and Jugular. Curbside warns you before you sell a story car, because you can't get it back.
+- To trade one in, park it close by with nobody inside. Dealers don't take stolen vehicles, or one you have an ad for. On the phone a trade-in is always a $250 rush delivery.
 - Only one stolen street car can be for sale at a time.
 - Curbside doesn't deal in buses, aircraft, or police, army and rescue vehicles.
 - Every car comes as a plain version of its model. Rims or trim can differ a little from the one you see on the lot.
@@ -110,7 +114,7 @@ If a message says you paid but got no car, or lost a car without being paid, **d
 
 ## Remove
 
-Take down your listings, cancel your orders and save. Close the game, then delete `plugins\curbside.asi` the six files in `scripts` that start with `curbside`, and the four in `scripts\lib` that start with `curbside_`. Leave the other files in `lib` alone: they belong to VISE and other mods. Your settings are in `scripts\.data\curbside.json`, which you can delete too. Cars you bought stay yours.
+Take down your listings, cancel your orders and save. Close the game, then delete `plugins\curbside.asi`, the six files in `scripts` that start with `curbside`, and the four in `scripts\lib` that start with `curbside_`. Leave the other files in `lib` alone: they belong to VISE and other mods. Your settings are in `scripts\.data\curbside.json`, which you can delete too. Cars you bought stay yours.
 
 ## Credits
 

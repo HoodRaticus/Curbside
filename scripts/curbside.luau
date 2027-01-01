@@ -1,4 +1,4 @@
--- Curbside 1.3, a car dealership mod: the phone store. New cars, used cars that change every game
+-- Curbside 1.4, a car dealership mod: the phone store. New cars, used cars that change every game
 -- day, free delivery the next morning or rush delivery, and selling cars you bought.
 -- Needs VISE with Luau, and plugins\curbside.asi, which does the actual buying
 -- and selling. This script only shows menus and asks. The plugin checks every price itself.
@@ -7,6 +7,7 @@
 -- A car can also be advertised: a private buyer turns up after a while and pays more. You
 -- meet the buyer at a spot on the map and are paid in cash or by BuckMe, or you sell
 -- without a meeting for a bit less.
+-- Dealers also take one of your cars in trade, and you pay the difference.
 -- Buyers at a meeting are honest, haggle, or are sketchy. My Listings shows who it is.
 -- Some sketchy buyers are robbers: they pull a gun, or a knife, when you hand the car over. Focus on them and
 -- pay (hold Y) or decline (hold Q; both can be changed), pull your own gun or run.
@@ -269,6 +270,13 @@ UI.draw.measure = function(text, size, face, tracking)
 end
 UI.draw.text = function(text, x, y, o)
     text = cfg.drawing and cfg.t(text) or text
+    -- A question's heading with a long name in it: smaller, so it is not cut off (HoodRaticus's screenshot, "PENUMB...").
+    if o and o.face == "condensed" and o.max_width and o.max_width == UI.look.alert.title_w then
+        local wide = cfg.kit_measure(cfg.bare(text), o.size, o.face, o.tracking)
+        if wide > o.max_width then
+            o.size, o.tracking = o.size * o.max_width / wide * 0.98, (o.tracking or 0) * o.max_width / wide * 0.98
+        end
+    end
     if o == nil or not o.capline or o.face ~= "heavy" and o.face ~= "condensed" or not string.find(text, "\195", 1, true) then
         return cfg.kit_text(text, x, y, o)
     end
@@ -308,7 +316,7 @@ function cfg.alert(o)
     return UI.alert(o)
 end
 
-cfg.version = "1.3"
+cfg.version = "1.4"
 local APP = "curbside"
 local ICON = "curbside_icon.png"
 local TILE_RETRY = 10    -- seconds between tries to put the tile on the phone
@@ -570,7 +578,7 @@ local HELP = {
     { "Used cars", "Used cars cost less, and the list changes every night. Check the miles, condition and title first. All are sold "
         .. "as is, so a cheap one can hide a surprise. Pay 'n' Spray can repair the damage." },
     { "Car dealerships", "Look for the car icons on the map. On the lot, get out and stand next to a car with a sale sticker or one "
-        .. "in the showroom, then hold Y. The one you see stays there. Yours goes to your garage." },
+        .. "in the showroom, then hold Y. The one you see stays there. Yours goes to your garage. Dealers take trade-ins, too." },
     { "Selling a car", "Cars you bought here, stolen cars you registered and a few story cars are under Sell a Car. Sell With A Click pays at once. A "
         .. "private buyer pays more, but takes a while to turn up. The lower your price, the sooner they call. See My Listings." },
     { "Meeting a buyer", "Drive the car to the spot on your map and hand it over there. Crash on the way and they pay less. Read "
@@ -678,6 +686,9 @@ local function read_book(text)
             local a, full = book.ads[#book.ads], tonumber(f[11]) or 0
             if BUYERS[tonumber(f[8])] and tonumber(f[9]) and tonumber(f[10]) then
                 a.kind, a.seed, a.talk = tonumber(f[8]), tonumber(f[9]), tonumber(f[10])
+                if a.seed and not table.find(cfg.met, cfg.surname(a)) then -- waiting since the last time: counts as met too
+                    table.insert(cfg.met, cfg.surname(a))
+                end
                 if full > a.ask then
                     a.full, a.was = full, full
                 end
@@ -1053,6 +1064,9 @@ end
 -- one of the game's dealerships is long, and goes in front.
 local function listing_of(line)
     local day, slot = string.match(line, "^used|(%d+)|(%d+)|")
+    if day == nil then
+        day, slot = string.match(line, "^lotswap|%x+|%x+|%d+|(%d+)|(%d+)|") -- one of yours traded in for it
+    end
     return day and (#slot == 1 and day .. slot or slot .. string.format("%06d9", tonumber(day)))
 end
 
@@ -1560,11 +1574,15 @@ vise.events.on("dealership7.dealer", function(d)
     offer = nil
     hush("car here")
     if d.state == "seen" then
+        cfg.trade_told = false
         pins.due[1] = pins.due[1] or clock
         tell("Welcome to " .. d.name .. "." .. (d.sale and (ALL_USED[d.name] and " Stickered cars are for sale. All are used."
             or " Stickered and showroom cars are for sale.") or ""))
     elseif d.state == "car" and d.sale then
-        offer = { id = d.id, name = d.car, price = d.number, held = -1 }
+        offer = { id = d.id, name = d.car, price = d.number, held = -1, dealer = d.name }
+        if type(d.mine) == "string" and ad_for(d.mine) == nil then
+            offer.old = { item = d.mine, name = d.old, worth = d.worth, story = d.story == true }
+        end
         if d.used then
             offer.line = string.format("used|%d|%d", d.day, d.slot)
             offer.used = { miles = d.miles, shown = d.shown, rebuilt = d.rebuilt }
@@ -1573,6 +1591,9 @@ vise.events.on("dealership7.dealer", function(d)
         if d.used and (not book_ok or book.gone[listing_of(offer.line .. "|")]) then
             offer = nil
             tell(book_ok and "You already bought this " .. d.car .. "." or "Used cars are not available on this save.", "car here")
+        elseif offer.old and not cfg.trade_told then
+            cfg.trade_told = true
+            tell("You can trade in your ride here.", "car here")
         end
     elseif d.state == "car" then
         tell(d.number > 0 and d.car .. ": not for sale here." or "This car is not in our store.", "car here")
@@ -1850,6 +1871,59 @@ function photos.on(page, car)
     return page
 end
 
+-- One of yours for another one (HoodRaticus). old: item, name, worth, and story if it came from there. The plugin takes the old one
+-- only once the new one is in the garage. line: as in car_page. rush: what of the price is for that, 0 at a dealer.
+function cfg.trade(old, name, line, price, rush, bank)
+    local pays = price - old.worth
+    if bank and pays > bank then
+        explain("With your trade-in you still pay " .. money(pays) .. ", and you have " .. money(bank) .. " in the bank.")
+        return
+    end
+    local function sure()
+        confirm("Trade in the " .. old.name .. "?", "You get " .. money(old.worth) .. " for it, toward the " .. name .. ". "
+            .. (pays > 0 and money(pays) .. " comes out of your bank account now" .. (rush > 0 and ", " .. money(rush) .. " of it for the rush. " or ". ")
+                or pays < 0 and "The other " .. money(-pays) .. " goes into your bank account. " or "You pay nothing. ")
+            .. "Your old one is gone for good, with anything left inside. Park it close by, with nobody inside.", "Trade", function()
+                if offer and offer.used and offer.line == line then
+                    offer = nil -- there is only one of it
+                end
+                local kind, rest = string.match(line, "^(%a+)|(.+)$")
+                send_deal(string.format("%s|%s|%d|%s|%d", kind == "used" and "lotswap" or "swap", old.item, old.worth, rest, price), name)
+                deal.trade = { item = old.item, name = old.name, back = math.max(0, -pays) }
+            end)
+    end
+    if old.story then
+        cfg.ask_story({ old.item, old.name }, sure)
+    else
+        sure()
+    end
+end
+
+-- Which of yours? Not the ones with an ad, and dealers don't take stolen ones.
+function cfg.trade_page(from, list, pick)
+    local rows = {}
+    for _, car in ipairs(list.sell) do
+        local id, name, worth = car[1], car[2], car[12] or 0
+        if worth > 0 and ad_for(id) == nil then
+            -- the one next to you comes first (HoodRaticus): the others have to be fetched before they can be traded in
+            table.insert(rows, id == list.near and 1 or #rows + 1, UI.action(name, function()
+                if car[4] then
+                    explain(cfg.take_out(name))
+                else
+                    pick({ item = id, name = name, worth = worth, story = car[10] })
+                end
+            end, { id = id, badge = money(worth) }))
+        end
+    end
+    if #rows == 0 then
+        explain("You have nothing to trade in. Dealers don't take stolen cars, or one you have an ad for.")
+        return
+    end
+    local page = menu("Your trade-in", rows, { footer = "Bank: " .. money(list.bank) })
+    page.parent = from
+    UI.replace(from, page)
+end
+
 -- The page of one car for sale: facts, then the two ways to have it delivered.
 local function car_page(from, list, car, line, facts)
     local name, price = car.name, car.price
@@ -1884,6 +1958,11 @@ local function car_page(from, list, car, line, facts)
                 end)
         end
     end, { id = "rush", badge = money(price + list.rush) }))
+    table.insert(rows, UI.action("Trade in your ride", function(here)
+        cfg.trade_page(here, list, function(old)
+            cfg.trade(old, name, line, price + list.rush, list.rush, list.bank)
+        end)
+    end, { id = "trade", badge = "Right now" }))
     local page = photos.on(menu(name, rows, { footer = "Bank: " .. money(list.bank) }), car)
     page.parent = from
     UI.replace(from, page)
@@ -2378,6 +2457,7 @@ end)
 local function take_out(name)
     return "Drive the " .. name .. " out of the garage first, or request it from My Vehicles. Then pull over and get out."
 end
+cfg.take_out = take_out
 
 -- The pages under New Cars. The plugin gives the number (prices.h).
 local TYPES = { "Coupes & Sedans", "SUVs & Pickups", "Vans", "Muscle", "Classics", "Sports", "Supercars", "Off-Road", "Motorcycles" }
@@ -2395,8 +2475,8 @@ local function unpack_list(list)
             rebuilt == "1", late == "1", as_is == "1" })
     end
     for _, text in ipairs(list.sell) do
-        local id, name, price, parked, wrecks, cut, fair, cap, title =
-            string.match(text, "^(%x+|%x+)|([^|]+)|(%d+)|(%d)|(%d+)|(%d+)|([%d,]+)|(%d+)|(%a+)$")
+        local id, name, price, parked, wrecks, cut, fair, cap, title, worth =
+            string.match(text, "^(%x+|%x+)|([^|]+)|(%d+)|(%d)|(%d+)|(%d+)|([%d,]+)|(%d+)|(%a+)|(%d+)$")
         local prices = {}
         for n in string.gmatch(fair, "%d+") do
             table.insert(prices, tonumber(n))
@@ -2404,7 +2484,7 @@ local function unpack_list(list)
         -- Then whether to ask first. Story: a car from the story, with a clean title. Found: registered, but the plugin
         -- did not see it happen, so it is not quite sure (the last one).
         table.insert(sell, { id, name, tonumber(price), parked == "1", tonumber(wrecks), tonumber(cut), prices,
-            tonumber(cap), title == "Story" and "Clean" or title == "Found" and "Street" or title, title == "Story" or title == "Found", title == "Found" })
+            tonumber(cap), title == "Story" and "Clean" or title == "Found" and "Street" or title, title == "Story" or title == "Found", title == "Found", tonumber(worth) })
     end
     table.sort(buy, function(a, b) -- cheapest first
         return a[3] < b[3] or a[3] == b[3] and a[2] < b[2]
@@ -3110,15 +3190,32 @@ local function watch_offer(dt)
     local car = offer
     car.held = -1
     local u = car.used
-    confirm("Buy the " .. (u and "used " or "") .. car.name .. "?", (u and commas(u.miles) .. " miles. Condition: " .. condition(u.shown)
-        .. ". Title: " .. (u.rebuilt and "Rebuilt" or "Clean") .. ". Sold as is: it can be worse than it looks. " or "")
-        .. money(car.price) .. " comes out of your bank account now. "
-        .. "Yours goes straight to a free space in your garage. The color can be different.", "Buy", function()
-            if u and offer == car then
-                offer = nil -- there is only one of it
-            end
-            send_deal(string.format("%s|%d", car.line or "buy|" .. car.id, car.price), car.name)
-        end)
+    local function buy()
+        confirm("Buy the " .. (u and "used " or "") .. car.name .. "?", (u and commas(u.miles) .. " miles. Condition: " .. condition(u.shown)
+            .. ". Title: " .. (u.rebuilt and "Rebuilt" or "Clean") .. ". Sold as is: it can be worse than it looks. " or "")
+            .. money(car.price) .. " comes out of your bank account now. "
+            .. "Yours goes straight to a free space in your garage. The color can be different.", "Buy", function()
+                if u and offer == car then
+                    offer = nil -- there is only one of it
+                end
+                send_deal(string.format("%s|%d", car.line or "buy|" .. car.id, car.price), car.name)
+            end)
+    end
+    local old = car.old
+    if old == nil then
+        buy()
+        return
+    end
+    local rows, pays = {}, car.price - old.worth
+    if u then
+        rows = { UI.info("Mileage", commas(u.miles)), UI.info("Condition", condition(u.shown)), UI.info("Title", u.rebuilt and "Rebuilt" or "Clean") }
+    end
+    table.insert(rows, UI.info("Your ride", old.name))
+    table.insert(rows, UI.action("Trade it in", function()
+        cfg.trade(old, car.name, car.line or "buy|" .. car.id, car.price, 0)
+    end, { id = "trade", badge = pays < 0 and "You get " .. money(-pays) or "You pay " .. money(pays) }))
+    table.insert(rows, UI.action("Buy and keep yours", buy, { id = "buy", badge = money(car.price) }))
+    menu(car.name, rows, { footer = car.dealer }):open()
 end
 
 UI.hud(function()
@@ -3265,6 +3362,9 @@ vise.events.on("dealership7.result", function(result)
         elseif listing and not result.paid and d.order == nil then
             book.gone[listing] = nil
             book_dirty = true
+        end
+        if d.trade and result.traded then
+            forget_car(d.trade.item)
         elseif selling and result.ok then
             if d.ad and meeting == selling then
                 call_wait = clock + CALL_LIMIT
@@ -3279,6 +3379,12 @@ vise.events.on("dealership7.result", function(result)
         mark_ad(d, text)
     elseif result.ok then
         say(text)
+        if d.trade and result.traded then
+            tell("Traded in: " .. d.trade.name)
+        elseif d.trade then
+            tell("You kept your old one.")
+            tell("So you paid the full price.")
+        end
         tell((selling and "Sold: " or d.order and "Delivered: " or "Bought: ") .. d.name .. (d.ad and " for " .. money(d.ad.ask) .. (result.cash and " in cash" or "") or ""))
         if call_wait ~= nil and selling then
             tell("Wait for my OK to use Scooter Bros.")
@@ -3288,12 +3394,22 @@ vise.events.on("dealership7.result", function(result)
         end
         if not selling then
             tell("It's in your garage. See My Vehicles.")
+            if d.trade and result.traded and d.trade.back > 0 then
+                tell(money(d.trade.back) .. " went into your bank account.")
+            end
             if listing and d.order == nil then
                 tell("This one won't be restocked until tomorrow.")
             end
         end
     else
         tell(text)
+    end
+end)
+
+-- The new one is there, but the old one can't be taken yet: somebody sits in it, or it was moved.
+vise.events.on("dealership7.trade", function(t)
+    if type(t) == "table" and deal ~= nil and deal.trade then
+        tell(string.find(tostring(t.text), "sitting", 1, true) and "Get out of your old one to finish the trade." or tostring(t.text) .. ".")
     end
 end)
 

@@ -482,6 +482,7 @@ static void look_beside(const uint64_t ped[2], const float me[4], double since)
     say(VISE_LOG_INFO, l.text);
     if (!s->sale) return; /* the player's own, a customer's, one in the street (HoodRaticus): no word about it */
     visit.said = 1;
+    my_trade = can ? near_trade(&my_old) : 0;
     send_dealer("car", DEALERS[visit.at].name, p, 0, can, worn ? &u : 0, day, slot);
 }
 

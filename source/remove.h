@@ -70,6 +70,7 @@ static int mission_runs(void)
 }
 
 #define TO_DEALER -1
+#define TO_TRADE  -2 /* trade.h */
 
 /* A GPS tracker for one of the player's store cars. The script keeps which car has one.
  * which: 0 the normal one, 1 the advanced one, 2 the advanced one instead of the normal one it has. */
@@ -97,6 +98,7 @@ static void start_gps(uint32_t item_a, uint32_t item_b, int which)
     finish(0, "FAIL the bank turned the payment down. Try again in a moment", "", "");
 }
 #define SELL_DISTANCE 20 /* meters */
+#define TRADE_DISTANCE 100 /* a lot is big, and the player parks somewhere beside it */
 
 /* Remembers every car, and returns the one asked for. */
 static const Car *keep_list(uint32_t item_a, uint32_t item_b)
@@ -111,10 +113,10 @@ static const Car *keep_list(uint32_t item_a, uint32_t item_b)
 }
 
 /* Finds the car without changing anything. Returns 0, or why it can't be sold.
- * claims: what its ad says, or TO_DEALER. person: at a meeting. cash: paid in cash. */
+ * claims: what its ad says, TO_DEALER or TO_TRADE. person: at a meeting. cash: paid in cash. */
 static const char *check_target(uint32_t item_a, uint32_t item_b, int64_t price, int claims, int person, int cash)
 {
-    static const char *const FETCH = "Stand next to it first";
+    const char *const FETCH = claims == TO_TRADE ? "Bring your old one here first" : "Stand next to it first";
     const char *why = collect(&remove_inventory);
     if (why) return why;
     if (!normal_inventory(remove_inventory)) return "FAIL not your normal inventory. Finish the mission first";
@@ -125,7 +127,11 @@ static const char *check_target(uint32_t item_a, uint32_t item_b, int64_t price,
     if (!can_sell(found)) return "FAIL Curbside can't sell that car. Nothing was sold";
     if (!shop_car(found) && is_story(found->id, found->item_a) && mission_runs()) return "Finish your mission first. Then you can sell a story car";
     car_price = price_of(found->id);
-    if (claims != TO_DEALER) {
+    if (claims == TO_TRADE) {
+        int64_t now = car_price ? trade_price(found, car_price) : 0;
+        if (car_price && !now) return "Dealers don't take stolen cars";
+        if (!now || price != now) return "FAIL the price changed. Nothing was sold";
+    } else if (claims != TO_DEALER) {
         if (!car_price || !good_ask(found, car_price, claims, price)) return "FAIL the ad is out of date. Nothing was sold";
     } else if (!car_price || price != sale_price(found, car_price)) return "FAIL the price changed. Nothing was sold";
     if (person && !meeting_for(item_a, item_b)) return "Set a meeting with your buyer first";
@@ -140,8 +146,8 @@ static const char *check_target(uint32_t item_a, uint32_t item_b, int64_t price,
     add(&l, "SELL the car is ");
     add_number(&l, away);
     add(&l, " meters away");
-    say(VISE_LOG_INFO, l.text);
-    if (away > SELL_DISTANCE) return FETCH;
+    if (trade.on != T_WAITING) say(VISE_LOG_INFO, l.text); /* that one is asked twice a second */
+    if (away > (claims == TO_TRADE ? TRADE_DISTANCE : SELL_DISTANCE)) return FETCH;
     if (occupied(&body)) return "Nobody can be sitting in or on it";
     float car_at[4] = {0};
     if (!place_of(body.handle, car_at)) return "FAIL could not tell where the car is. Nothing was sold";
@@ -198,13 +204,10 @@ static void send_removal(int watching)
     /* 0 means turned down. Still watch the car, in case it went anyway. */
 }
 
-static void start_sell(uint32_t item_a, uint32_t item_b, int64_t price, int claims, int person, int cash)
+/* Takes the car check_target found, and pays this much for it. Returns 0 if nothing was done. */
+static int take_target(int64_t pays, int person, int cash)
 {
-    charged = 0;
-    if (deals_used == MAX_DEALS) { finish(0, "FAIL that is a lot of deals. Restart the game to make more", "", ""); return; }
-    const char *why = check_target(item_a, item_b, price, claims, person, cash);
-    if (why) { finish(0, why, "", ""); return; }
-    amount = price;
+    amount = pays;
     in_person = person;
     in_cash = cash;
     cash_after = -1;
@@ -214,10 +217,20 @@ static void start_sell(uint32_t item_a, uint32_t item_b, int64_t price, int clai
     int watching = copies_prepare(remove_inventory, &body, car_price->name);
     sale_who[0] = playing_now();
     const char *wrong = wipe_note(note_at, target, target_serial, &body);
-    if (wrong == NOTE_GONE) { finish(0, "FAIL the game's own note of that car changed. Nothing was sold", "", ""); return; }
+    if (wrong == NOTE_GONE) return 0;
     failed = 0;
     say_kept(wrong);
     send_removal(watching);
+    return 1;
+}
+
+static void start_sell(uint32_t item_a, uint32_t item_b, int64_t price, int claims, int person, int cash)
+{
+    charged = 0;
+    if (deals_used == MAX_DEALS) { finish(0, "FAIL that is a lot of deals. Restart the game to make more", "", ""); return; }
+    const char *why = check_target(item_a, item_b, price, claims, person, cash);
+    if (why) { finish(0, why, "", ""); return; }
+    if (!take_target(price, person, cash)) finish(0, "FAIL the game's own note of that car changed. Nothing was sold", "", "");
 }
 
 /* A robber got away with the car. The same as a sale, without money. The car may be too far off
@@ -279,6 +292,7 @@ static int pay(void)
 {
     Line l = {{0}, 0};
     int64_t paid = 0;
+    if (!amount) return 1; /* a trade: the whole worth went into the new car */
     if (in_cash) {
         cash_before = wallet(0);
         int64_t now = cash_before < 0 ? -1 : wallet(amount);
@@ -327,6 +341,13 @@ static void sold(const char *ending)
     if (meeting_for(target.w[2], target.w[3])) meet_end(0);
     Line l = {{0}, 0};
     if (stealing) { finish(1, "OK the robber got away with the ", car_price->name, ""); return; }
+    if (trade.on) {
+        add(&l, " for the ");
+        add(&l, trade.got->name);
+        add(&l, ending);
+        finish(1, "OK traded in the ", car_price->name, l.text);
+        return;
+    }
     add(&l, " for ");
     add_money(&l, amount);
     if (in_cash) { add(&l, " in cash"); play_cash_sound(amount); }
@@ -392,15 +413,18 @@ static void poll_clearing(void)
     sold(LEFT);
 }
 
+static void poll_trade(void);
+
 /* Makes no game calls unless a deal is under way. */
 static void deal_tick(double dt)
 {
     if (step == IDLE) return;
     step_time += dt;
     poll_time += dt;
-    if (poll_time < (step >= REFUNDING ? 0.25 : 0.1)) return;
+    if (poll_time < (step == SWAPPING ? 0.5 : step >= REFUNDING ? 0.25 : 0.1)) return;
     poll_time = 0;
-    if (step == REMOVING) poll_removing();
+    if (step == SWAPPING) poll_trade();
+    else if (step == REMOVING) poll_removing();
     else if (step == PAID) poll_paid();
     else if (step == CLEARING) poll_clearing();
     else poll_buy();

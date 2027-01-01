@@ -5,6 +5,9 @@
  *   buy|model|price               answered by "dealership7.result"
  *   used|day|slot|price           answered by "dealership7.result"
  *   sell|item|item|price          answered by "dealership7.result"
+ *   swap|item|item|worth|model|price      trade one in for a new one, answered by "dealership7.result" (trade.h)
+ *   lotswap|item|item|worth|day|slot|price   the same for a used one
+ * "dealership7.trade" is sent if the old one can't be taken yet, with the reason.
  *   forget                        clears what we know about used cars
  *   car|item|item|day*10+slot|worn   a car the player bought used (worn: 0, 1 or 2). From a dealership: slot*10000000+day*10+9
  * A purchase may be the listed price or that plus the rush fee.
@@ -43,7 +46,7 @@
 
 static char reply[32768];
 static size_t reply_len;
-static struct { char kind; uint32_t a, b; int64_t price; int claims, cash, fights, weapon; } wanted;
+static struct { char kind; uint32_t a, b; int64_t price; int claims, cash, fights, weapon; uint32_t c, d; int64_t worth; } wanted;
 static signed char supplied[COUNT(PRICES)]; /* 1 yes, 0 no */
 static int supply_known;
 
@@ -95,6 +98,8 @@ static void send_result(int ok, const char *text, int paid)
     put("\"");
     if (ok && cash_after >= 0) { put(",\"cash\":"); put_number(cash_after); }
     cash_after = -1;
+    if (traded) put(",\"traded\":true");
+    traded = 0;
     put("}");
     emit("dealership7.result");
 }
@@ -169,8 +174,27 @@ static void send_dealer(const char *state, const char *name, const Price *car, i
         put_number(used->shown);
         put(used->rebuilt ? ",\"rebuilt\":true" : ",\"rebuilt\":false");
     }
+    if (my_trade && state[0] == 'c') { /* what the player came in, and could trade in */
+        put(",\"mine\":\"");
+        put_item(my_old->item_a, my_old->item_b);
+        put("\",\"old\":\"");
+        put(price_of(my_old->id)->name);
+        put("\",\"worth\":");
+        put_number(my_trade);
+        if (!shop_car(my_old)) put(",\"story\":true");
+    }
     put("}");
     emit("dealership7.dealer");
+}
+
+/* A trade can't go on yet. */
+static void send_trade(const char *why)
+{
+    reply_len = 0;
+    put("{\"text\":\"");
+    put(why);
+    put("\"}");
+    emit("dealership7.trade");
 }
 
 /* The game is done with the sold car, so another one can be called. */
@@ -358,6 +382,11 @@ static void send_list(void)
     uint32_t inventory;
     int comma = 0, driven = 0;
     reply_len = 0;
+    /* The one that could be traded in right here, which comes first there (HoodRaticus). Asked before the list is made, because it
+     * makes its own. */
+    const Car *beside = 0;
+    uint32_t near_a = 0, near_b = 0;
+    if (near_trade(&beside)) { near_a = beside->item_a; near_b = beside->item_b; }
     const char *why = collect(&inventory);
     if (!why && !normal_inventory(inventory)) why = "FAIL not your normal inventory. Finish the mission first";
     if (!why) { find_supply(); find_unseen(); driven = driven_first(); }
@@ -377,6 +406,7 @@ static void send_list(void)
     int here = meet.on && meet.told && player_place(me) && meters_between(me, meet.spot) <= ARRIVED;
     failed = before_us;
     put(here ? "{\"here\":true," : "{"); /* at the buyer, so the app opens on that car */
+    if (beside) { put("\"near\":\""); put_item(near_a, near_b); put("\","); }
     put(driven ? "\"driven\":true,\"bank\":" : "\"bank\":"); /* the first one to sell is the one they are sitting in */
     put_number(bank);
     put(",\"day\":");
@@ -417,7 +447,7 @@ static void send_list(void)
     }
     put("],\"sell\":[");
     comma = 0;
-    /* item (that is two parts), name, price, in a garage, wrecks, price cut, fair prices, best price, title */
+    /* item (that is two parts), name, price, in a garage, wrecks, price cut, fair prices, best price, title, worth in a trade */
     for (int i = 0; i < car_count; i++) {
         const Price *car = price_of(cars[i].id);
         if (!car || !can_sell(&cars[i])) continue;
@@ -441,7 +471,9 @@ static void send_list(void)
         Worth w = worth_of(&cars[i], car);
         put("|");
         put_number(w.used ? 0 : w.value);
-        put(title_of(cars[i].item_a, cars[i].item_b) & UNSEEN ? "|Found\"" : w.street ? "|Street\"" : !shop_car(&cars[i]) ? "|Story\"" : w.seen && w.stolen ? "|Stolen\"" : w.seen && w.rebuilt ? "|Rebuilt\"" : "|Clean\"");
+        put(title_of(cars[i].item_a, cars[i].item_b) & UNSEEN ? "|Found|" : w.street ? "|Street|" : !shop_car(&cars[i]) ? "|Story|" : w.seen && w.stolen ? "|Stolen|" : w.seen && w.rebuilt ? "|Rebuilt|" : "|Clean|");
+        put_number(trade_price(&cars[i], car));
+        put("\"");
     }
     put("]}");
     emit("dealership7.list");
@@ -521,9 +553,14 @@ static void VISE_CALL on_ask(void *user, vise_str_view_t name, vise_str_view_t t
     if (!text.data || text.len < 3 || text.data[0] != '"' || text.data[text.len - 1] != '"') return;
     const char *p = text.data + 1, *end = text.data + text.len - 1;
     uint64_t a = 0, b = 0, price = 0, worn = 0, claims = 0, fights = 0, weapon = 0;
+    uint64_t worth = 0, c = 0, d = 0;
     char kind = 0;
     static Outfit dressed;
     if (starts(&p, end, "list")) kind = 'l';
+    else if (starts(&p, end, "swap") && field(&p, end, 16, &a) && field(&p, end, 16, &b) && field(&p, end, 10, &worth) && field(&p, end, 16, &c)
+             && field(&p, end, 10, &price)) kind = 'S';
+    else if (starts(&p, end, "lotswap") && field(&p, end, 16, &a) && field(&p, end, 16, &b) && field(&p, end, 10, &worth) && field(&p, end, 10, &c)
+             && field(&p, end, 10, &d) && field(&p, end, 10, &price)) kind = 'U';
     else if (starts(&p, end, "buy") && field(&p, end, 16, &a) && field(&p, end, 10, &price)) kind = 'b';
     else if (starts(&p, end, "sell") && field(&p, end, 16, &a) && field(&p, end, 16, &b) && field(&p, end, 10, &price)) kind = 's';
     else if (starts(&p, end, "used") && field(&p, end, 10, &a) && field(&p, end, 10, &b) && field(&p, end, 10, &price)) kind = 'u';
@@ -556,7 +593,7 @@ static void VISE_CALL on_ask(void *user, vise_str_view_t name, vise_str_view_t t
     else if (starts(&p, end, "title") && field(&p, end, 16, &a) && field(&p, end, 16, &b) && field(&p, end, 10, &price)
              && price <= (FROM_STREET | CAUGHT)) kind = 'i'; /* what is wrong with its title */
     else if (starts(&p, end, "key") && field(&p, end, 10, &a) && (a == 1 || a == 2)) kind = 'k';
-    if (!kind || p != end || a >> 32 || b >> 32) return;
+    if (!kind || p != end || a >> 32 || b >> 32 || c >> 32) return;
     if (kind == 'k') { __atomic_store_n(&key_wanted, (int32_t)a, __ATOMIC_RELEASE); return; }
     if (kind == 'y' || kind == 'n') { __atomic_store_n(&rob_answer, (int32_t)a + (kind == 'y' ? 1 : 3), __ATOMIC_RELEASE); return; }
     if (kind == 'j' || kind == 'z') { if (p == end) __atomic_store_n(&hunt_asked, kind == 'j' ? 1 : 2, __ATOMIC_RELEASE); return; }
@@ -587,6 +624,9 @@ static void VISE_CALL on_ask(void *user, vise_str_view_t name, vise_str_view_t t
     wanted.cash = (int)worn;
     wanted.fights = (int)fights;
     wanted.weapon = (int)weapon;
+    wanted.worth = (int64_t)worth;
+    wanted.c = (uint32_t)c;
+    wanted.d = (uint32_t)d;
 }
 
 static void store_tick(void)
@@ -611,6 +651,8 @@ static void store_tick(void)
     if (kind == 'r') { start_rob(wanted.a, wanted.b, wanted.price, wanted.claims, wanted.cash, wanted.fights, wanted.weapon); return; }
     if (kind == 'g') { start_gps(wanted.a, wanted.b, (int)wanted.price); return; }
     if (kind == 'a') { start_back(price_of(wanted.a)); return; }
+    if (kind == 'S') { start_trade(wanted.a, wanted.b, wanted.worth, check_new(wanted.c, wanted.price), wanted.price); return; }
+    if (kind == 'U') { start_trade(wanted.a, wanted.b, wanted.worth, check_used((int)wanted.c, (int)wanted.d, wanted.price), wanted.price); return; }
     if (kind == 'b') start_buy(check_new(wanted.a, wanted.price), wanted.price);
     else if (kind == 'u') start_buy(check_used((int)wanted.a, (int)wanted.b, wanted.price), wanted.price);
     else start_sell(wanted.a, wanted.b, wanted.price, kind == 's' ? TO_DEALER : wanted.claims, kind == 'h', wanted.cash);
