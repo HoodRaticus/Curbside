@@ -41,6 +41,7 @@ typedef struct {
     int64_t price;
     int miles, shown, engine, body; /* shown: the condition the seller claims */
     int rebuilt, late_papers, as_is, hidden, stolen;
+    int64_t clean; /* the price it would have with a clean title */
 } Used;
 
 /* worn: 0 not delivered yet, 1 delivered, 2 delivered and worse than claimed */
@@ -108,6 +109,8 @@ static Used used_car(int day, int slot)
     int percent = 20 + u.shown / 2 - 15 * u.rebuilt - 5 * u.as_is - 10 * u.late_papers;
     u.price = (int64_t)u.car->price * percent / 100 / 50 * 50;
     if (u.price < 300) u.price = 300;
+    u.clean = (int64_t)u.car->price * (percent + 15 * u.rebuilt + 10 * u.stolen) / 100 / 50 * 50;
+    if (u.clean < u.price) u.clean = u.price;
     return u;
 }
 
@@ -139,33 +142,71 @@ static void remember(uint32_t a, uint32_t b, int day, int slot, int worn)
 static int wrecks_of(uint32_t a, uint32_t b);
 static int wreck_cut(int count);
 
-/* What a car is worth and what is known about it. */
-typedef struct { int64_t value; int used, seen, secret, rebuilt, stolen; } Worth;
+/* What the script knows about a car's title, kept in the save. street: the player took it off the street and
+ * registered it. caught: a buyer found out that the ad lied, so nobody believes a clean title any more. */
+/* UNSEEN: found among the player's cars, without having seen it registered (registered.h). Never in the save. */
+enum { FROM_STREET = 1, CAUGHT = 2, UNSEEN = 4 };
+typedef struct { uint32_t a, b; int is; } Title;
+static Title titles[MAX_CARS];
+static int title_count;
+
+static int title_of(uint32_t a, uint32_t b)
+{
+    for (int i = 0; i < title_count; i++) if (titles[i].a == a && titles[i].b == b) return titles[i].is;
+    return 0;
+}
+
+static void set_title(uint32_t a, uint32_t b, int is)
+{
+    int i = 0;
+    while (i < title_count && (titles[i].a != a || titles[i].b != b)) i++;
+    if (i == MAX_CARS) return;
+    if (i == title_count) title_count++;
+    titles[i].a = a;
+    titles[i].b = b;
+    titles[i].is = is;
+}
+
+/* What a car is worth and what is known about it. worn: worse than it looks. clean: worth with a clean title. */
+typedef struct { int64_t value, clean; int used, seen, secret, rebuilt, stolen, worn, street, caught; } Worth;
 
 static Worth worth_of(const Car *item, const Price *car)
 {
-    Worth w = {car->price, 0, 1, 0, 0, 0};
+    Worth w = {car->price, car->price, 0, 1, 0, 0, 0, 0, 0, 0};
+    int title = title_of(item->item_a, item->item_b);
+    w.street = title & FROM_STREET;
+    w.caught = (title & CAUGHT) != 0;
+    if (w.street) { w.stolen = w.secret = 1; return w; }
     for (int i = 0; i < history_count; i++) {
         if (history[i].a != item->item_a || history[i].b != item->item_b) continue;
         Used u = used_car(history[i].day, history[i].slot);
         if (u.car != car) continue;
         w.value = u.price;
+        w.clean = u.clean;
         w.used = 1;
         w.seen = history[i].worn != 0;
         w.rebuilt = u.rebuilt;
         w.stolen = u.stolen;
         /* Once delivered, what the car really is counts, not what was planned. */
-        w.secret = (w.seen ? history[i].worn == 2 : u.hidden) || u.stolen;
+        w.worn = w.seen ? history[i].worn == 2 : u.hidden;
+        w.secret = w.worn || u.stolen;
     }
     return w;
 }
 
+#define STREET_DEALER 20 /* percent of the store price for a car stolen off the street */
+#define STREET_HONEST 30
+
 /* The dealer: 70% of the store price, or of what a used car cost. 45% if it has a
- * secret. Then something off for the wrecks it had since. */
+ * secret. He checks the papers, so there is no lying to him. Then something off for the wrecks it had since. */
 static int64_t sale_price(const Car *item, const Price *car)
 {
     Worth w = worth_of(item, car);
-    return w.value * (w.secret ? 45 : 70) * (100 - wreck_cut(wrecks_of(item->item_a, item->item_b))) / 10000 / 50 * 50;
+    int64_t price = w.value * (w.street ? STREET_DEALER : w.secret ? 45 : 70) * (100 - wreck_cut(wrecks_of(item->item_a, item->item_b)));
+    /* Caught with a fake title: a quarter less, so 15% for a stolen car (HoodRaticus). Then the low offer of the buyer
+     * who noticed, 60% of the honest price, beats the dealer. */
+    if (w.caught) price = price * 3 / 4;
+    return price / 10000 / 50 * 50;
 }
 
 /* ---- ads: selling to a private buyer ----
@@ -175,6 +216,10 @@ static int64_t sale_price(const Car *item, const Price *car)
  * than 10% and 20% of the worth, or a cheap car would sell for several times its price.
  * A car bought new never brings in more than the store asks, or buying and selling
  * the same car would print money.
+ *
+ * A clean title may be a lie (HoodRaticus, 31 December 2026): then it brings as much as a real one. If the buyer
+ * finds out it is worth two thirds of the honest price from then on. Wrecks are never lied about, and a lie needs a
+ * meeting, or nobody could find out.
  */
 #define CLEAN_TITLE  1
 #define NEVER_WRECK  2
@@ -189,10 +234,14 @@ static int64_t fair_price(const Car *item, const Price *car, int claims)
     Worth w = worth_of(item, car);
     int count = wrecks_of(item->item_a, item->item_b);
     if (!w.seen || claims < 0 || claims > (CLEAN_TITLE | NEVER_WRECK | NO_MEETING)) return 0;
-    if ((claims & CLEAN_TITLE) && (w.rebuilt || w.stolen)) return 0;
+    int lie = (claims & CLEAN_TITLE) && (w.rebuilt || w.stolen);
+    if (lie && (w.caught || (claims & NO_MEETING))) return 0;
     if ((claims & NEVER_WRECK) && (w.rebuilt || count)) return 0;
-    int64_t fair = w.value * (w.secret ? 60 : 85) * (100 - wreck_cut(count)) / 10000;
-    if (claims & CLEAN_TITLE) fair += least(500, w.value / 10);
+    int percent = (lie ? w.worn : w.secret) ? 60 : 85;
+    if (w.street && !lie) percent = STREET_HONEST;
+    int64_t fair = (lie ? w.clean : w.value) * percent * (100 - wreck_cut(count)) / 10000;
+    if (w.caught) fair = fair * 2 / 3;
+    if (claims & CLEAN_TITLE) fair += least(500, w.clean / 10);
     if (claims & NEVER_WRECK) fair += least(1000, w.value / 5);
     if (!w.used) fair = least(fair, w.value * 95 / 100);
     if (claims & NO_MEETING) fair = fair * 90 / 100;

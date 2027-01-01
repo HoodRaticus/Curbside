@@ -8,7 +8,7 @@
 
 ![New cars in the Curbside app, with a picture and price](images/new-cars.jpg)
 
-Browse 158 new cars on the in-game phone, hunt for a bargain on the used car list, or walk onto one of 11 lots around Leonida and buy the car in front of you. When you get tired of a car, sell it to the dealer, or meet a private buyer who pays more. Just remember that not everyone is as nice as they sound.
+Browse 158 new cars on the in-game phone, hunt for a bargain on the used car list, or walk onto one of 11 lots around Leonida and buy the car in front of you. When you get tired of a car, sell it on the spot, or meet a private buyer who pays more. Just remember that not everyone is as nice as they sound.
 
 **[Download the latest version](../../releases/latest)**
 
@@ -19,9 +19,10 @@ Browse 158 new cars on the in-game phone, hunt for a bargain on the used car lis
 
 - **Phone app.** New and used cars, with the game's own pictures and prices based on the real cars behind them.
 - **11 dealerships on the map.** Stand next to a car that is for sale, see its price and hold **Y** to buy it.
-- **Used cars** with mileage, condition and a title. The list changes every game day.
+- **Used cars** with mileage, condition and a title. The list changes every night at midnight.
 - **Delivery.** Free the next morning, or $250 for a rush delivery that takes about 30 seconds.
-- **Sell your cars.** Take the dealer's money at once, or list the car and meet a buyer somewhere in the city.
+- **Sell your cars.** Take Sell With A Click's money at once, or list the car and meet a buyer somewhere in the city.
+- **Sell stolen cars.** Register one at Pay 'n' Spray first. Then be honest about the title, or lie and hope nobody checks. Five Finger Autos buys it with no questions asked.
 - **Car history.** Crashes stay on a car's record and lower its price.
 - **GPS tracker.** You can fit one to your car, just in case.
 - **Settings.** Change the keys, how fast buyers come and how often robberies happen, or turn the map icons off.
@@ -85,7 +86,9 @@ You can change Numpad +, Y and Q in the app under **Settings**, **Key bindings**
 ## Good to know
 
 - You need money in the bank, a free garage space, and no more than one car out of the garage to buy.
-- You can only sell cars you bought from Curbside. Cars from the story are never offered for sale.
+- You can sell cars you bought from Curbside, stolen cars you registered, and five cars from the story: the Coquette '64, Hustler, Gauntlet Hellfire, Kamacho and Jugular. Curbside warns you before you sell a story car, because you can't get it back.
+- Only one stolen street car can be for sale at a time.
+- Curbside doesn't deal in buses, aircraft, or police, army and rescue vehicles.
 - Every car comes as a plain version of its model. Rims or trim can differ a little from the one you see on the lot.
 - The Voyager has no picture yet, and the Reynolds Kit Car can't be bought.
 - PandaMart can stay installed next to it.
@@ -111,7 +114,7 @@ Take down your listings, cancel your orders and save. Close the game, then delet
 - [PandaMart](https://github.com/Leering/PandaMart) by Leering and contributors: how the game stores cars. The plugin is adapted from it.
 - [Vice All You Can Buy](https://github.com/lucz-dev/ViceAllYouCanBuy): buying cars, car names and the list of standard versions. The plugin is adapted from it.
 - [VISE](https://github.com/letilav0/VISE) by letilav0 and contributors: everything runs on it. The game's sounds and voices, and which picture belongs to which car, come from there too.
-- [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit: part names used to pick plain versions, and research on the pictures, together with afkarxyz.
+- [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit: part names used to pick plain versions, the list of vehicle kinds, and research on the pictures, together with afkarxyz.
 
 ## License
 

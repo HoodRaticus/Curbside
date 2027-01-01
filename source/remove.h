@@ -1,6 +1,7 @@
 /* Selling one car, chosen on the phone.
  *
- * Only a car bought with this mod or PandaMart can be sold: they give a car a
+ * A car bought with this mod or PandaMart can be sold, one stolen and registered (registered.h), and a few from the
+ * story, never during a mission (is_story). The stores give a car a
  * serial worked out from its item ID, which story cars don't have. In Pay 'n' Spray's
  * order: the game lets go of the car (notes.h), then the item is removed, and only once it is
  * really gone from the car list is the money paid into the bank, through VISE's use of the
@@ -48,8 +49,26 @@ static int64_t wallet(int64_t n)
     return look_up(ADD_CASH, &c) ? (int64_t)c.returns[0] : -1;
 }
 
-/* Bought with this mod or PandaMart, so never one of the player's story cars. */
+/* Bought with this mod or PandaMart. */
 static int shop_car(const Car *car) { return car->serial == (car->item_b ^ SHOP_SERIAL); }
+
+/* Those, a few story cars, and cars the player stole and registered. The script says which, but never one that looks like the story's. */
+static int can_sell(const Car *car)
+{
+    if (shop_car(car)) return 1;
+    if (car->serial && is_story(car->id, car->item_a)) return 1;
+    const Price *price = price_of(car->id); /* motorcycles have one, but are not sold yet */
+    return car->serial && car->item_a != story_group && price && price->kind != BIKE && (title_of(car->item_a, car->item_b) & FROM_STREET);
+}
+
+/* If the game won't say, it counts as a mission. */
+static int mission_runs(void)
+{
+    vise_native_ctx_v1 c = {0};
+    int before_us = failed, told = look_up(0x5649534553544F02ull, &c); /* MISSION_RUNS in dealers.h */
+    failed = before_us;
+    return !told || (c.returns[0] & 0xff);
+}
 
 #define TO_DEALER -1
 
@@ -63,7 +82,7 @@ static void start_gps(uint32_t item_a, uint32_t item_b)
     const char *why = collect(&plan.inventory);
     if (!why && !normal_inventory(plan.inventory)) why = "FAIL not your normal inventory. Finish the mission first";
     for (int i = 0; !why && i < car_count; i++) if (cars[i].item_a == item_a && cars[i].item_b == item_b) found = &cars[i];
-    if (!why && (!found || !shop_car(found) || !price_of(found->id))) why = "FAIL that car can't have a tracker. Nothing was taken";
+    if (!why && (!found || !can_sell(found) || !price_of(found->id))) why = "FAIL that car can't have a tracker. Nothing was taken";
     bank_before = why ? 0 : bank_cash();
     if (!why && failed) why = "FAIL could not read your bank. Nothing was taken";
     if (!why && bank_before < GPS_PRICE) why = "You can't afford a tracker. It is paid from your bank";
@@ -102,7 +121,8 @@ static const char *check_target(uint32_t item_a, uint32_t item_b, int64_t price,
     const Car *found;
     found = keep_list(item_a, item_b);
     if (!found) return "FAIL that car is no longer yours. Nothing was sold";
-    if (!shop_car(found)) return "FAIL that car was not bought in a store. Nothing was sold";
+    if (!can_sell(found)) return "FAIL Curbside can't sell that car. Nothing was sold";
+    if (!shop_car(found) && is_story(found->id, found->item_a) && mission_runs()) return "Finish your mission first. Then you can sell a story car";
     car_price = price_of(found->id);
     if (claims != TO_DEALER) {
         if (!car_price || !good_ask(found, car_price, claims, price)) return "FAIL the ad is out of date. Nothing was sold";
@@ -211,7 +231,7 @@ static void start_steal(uint32_t item_a, uint32_t item_b)
     const char *why = collect(&remove_inventory);
     if (!why && (!normal_inventory(remove_inventory) || too_many)) why = "FAIL could not check your cars. The car stays yours";
     const Car *found = why ? 0 : keep_list(item_a, item_b);
-    if (!why && (!found || !shop_car(found))) why = "FAIL that car is not one that can be stolen";
+    if (!why && (!found || !can_sell(found))) why = "FAIL that car is not one that can be stolen";
     if (!why && found->parked) why = "FAIL the car is back in your garage";
     if (!why) car_price = price_of(found->id);
     if (!why && !car_price) why = "FAIL unknown model. The car stays yours";

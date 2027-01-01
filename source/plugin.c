@@ -78,6 +78,7 @@ static char hud_line[160] = "Curbside: open it on your phone, or press Numpad +"
 static double hud_time = DETAIL ? 0 : HUD_SECONDS; /* the script says it once per save */
 static Car cars[MAX_CARS], before[MAX_CARS];
 static int car_count, before_count, too_many;
+static uint32_t story_group; /* the third word of the storage's ID. Cars the story gave have it too, seen in one save */
 
 /* ---- text ---- */
 
@@ -396,6 +397,7 @@ static const char *collect(uint32_t *inventory)
     Guid storage, properties, second, top, none = {{0}};
     if (!find_collections(*inventory, &storage, &properties))
         return "FAIL could not find where this save keeps cars";
+    story_group = storage.w[2];
     Item item;
     for (int i = 0; get_child(*inventory, storage, i, &item); i++) add_car(*inventory, &item, 0, 0);
     scan_properties(*inventory, properties);
@@ -458,6 +460,7 @@ static void send_result(int ok, const char *text, int paid);
 #include "sight.h"
 #include "hunt.h"
 #include "ride.h"
+#include "registered.h"
 #include "dealers.h"
 #include "store.h"
 
@@ -485,6 +488,7 @@ static void VISE_CALL on_tick(void *user, double dt)
     wear_tick(dt);
     wreck_tick(dt);
     ride_tick(dt);
+    registered_tick(dt);
     dealers_tick(dt);
     if (hud_time < HUD_SECONDS && step == IDLE) hud_time += dt;
 }
@@ -515,7 +519,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)
     info->abi_major = 1;
     info->abi_minor = 4;
     info->name = view("Curbside");
-    info->version = view("1.1.1");
+    info->version = view("1.2");
     info->author = view("HoodRaticus");
 
     vise_target_image_info_v1 image = {0};
@@ -534,6 +538,6 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)
         return status;
     }
     host->register_hud(host->ctx, on_hud, 0, &handle); /* fine without it: the log has everything */
-    say(VISE_LOG_INFO, "Ready. Curbside 1.1.1");
+    say(VISE_LOG_INFO, "Ready. Curbside 1.2");
     return VISE_OK;
 }

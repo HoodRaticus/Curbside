@@ -1,0 +1,43 @@
+/* Made by src/recorder/never_keys.py: models Curbside will never sell. Names from Kerosene's vehicle list (MIT, see LICENSE-Kerosene.txt). */
+static const uint64_t NEVER_KEYS[] = {
+    0xa10bb1f7eda7d841ull, /* 216cstreamer */
+    0xeebae6ad3830e800ull, /* airbus */
+    0x3b0670bea7102573ull, /* ambulance */
+    0x4987c27afc041e6dull, /* ambulance2 */
+    0x3e44c05a19e2ebbdull, /* apc */
+    0x813b4b530e463889ull, /* brigade */
+    0x684a6b97b6b0ac27ull, /* bus2 */
+    0x04183f18c5bb63b7ull, /* bus2_dmg */
+    0x8b94586263ca99c1ull, /* bus2_frag */
+    0x964e35f77d2e6f77ull, /* buzzard */
+    0x27169b29eb40b641ull, /* cargobob */
+    0x49bcb0cd2d5cee43ull, /* coach */
+    0x12ad0beccb5de87cull, /* coastguard */
+    0x785d0aefe4dfabbbull, /* crake */
+    0xafbe251620daf34dull, /* dodo */
+    0xa44599a225b944eeull, /* duster */
+    0x01707a893e970344ull, /* duster2 */
+    0xa63baa8e11cbbcffull, /* dzy200 */
+    0x82626dc593d0a997ull, /* dzy80 */
+    0x0036b690858c9aafull, /* firetruk */
+    0x9f174535f0776a5bull, /* firetruk2 */
+    0x719e595bd68e4625ull, /* jet */
+    0xc4b9356855245200ull, /* jet2 */
+    0x6c0088be0b1440a1ull, /* lazer */
+    0xf9c61f0e90752bedull, /* mallard */
+    0x67a1cbfe0addfd54ull, /* mammatus */
+    0x7261f9eaa39b720eull, /* maverick */
+    0xe083106878133705ull, /* nimbus */
+    0x58fc7079f9a30abaull, /* polmav */
+    0x8fdcf2bd589c7ca0ull, /* rentalbus */
+    0x833f7939ecb6a4e3ull, /* rhino */
+    0x4f0a932de35a0e73ull, /* ridgway */
+    0x0bb9fdefc4bde3dbull, /* riot */
+    0xa71a14de62abc578ull, /* seasparrow */
+    0xa12d0adfb58e0bc1ull, /* shamal */
+    0xc38702a78b32861bull, /* shuttle */
+    0x1b71d2901009eb57ull, /* supervolito */
+    0x82db2b6c2c21a79aull, /* swift */
+    0x8be72b3190f3264eull, /* valkyrie */
+    0xd1ac77f0e14dbc67ull, /* volatus */
+};

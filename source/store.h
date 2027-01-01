@@ -33,6 +33,8 @@
  * "dealership7.standard" is sent once that is done.
  *   wreck|item|item|count    how many wrecks a car has on record
  * "dealership7.wreck" is sent when a car gets one more.
+ *   title|item|item|n        what is wrong with its title: 1 stolen off the street, 2 a buyer caught the lie, 3 both
+ * "dealership7.registered" is sent when a car off the street becomes the player's (registered.h). No name: we can't sell it.
  * "dealership7.arrived" is sent once, when a used car first shows up.
  * Models and items are hexadecimal, prices are decimal. The script only shows
  * things. Every price and rule is checked again here. Included by plugin.c.
@@ -222,6 +224,18 @@ static void send_hunt(const char *state, const char *text, int meters)
     emit("dealership7.hunt");
 }
 
+/* car: 0 if it is none we can sell. */
+static void send_registered(const Car *item, const Price *car, int never)
+{
+    reply_len = 0;
+    put("{\"item\":\"");
+    put_item(item->item_a, item->item_b);
+    put("\",\"name\":\"");
+    put(car ? car->name : "");
+    put(never ? "\",\"never\":true}" : "\"}");
+    emit("dealership7.registered");
+}
+
 static void send_standard(uint32_t a, uint32_t b, uint32_t now)
 {
     reply_len = 0;
@@ -325,6 +339,18 @@ static void find_supply(void)
 
 /* VISE drops a message with more than 512 values in it (1.21's list had about 590, so the store never opened).
  * So each car is one text here, with "|" between its parts, and the script takes them apart. All new cars share one text (16 KB at most). */
+/* The car the player is sitting in comes first under Sell a Car (HoodRaticus). wrecks.h knows which one that is. */
+static void driven_first(void)
+{
+    for (int i = 1; ride.ours && i < car_count; i++) {
+        if (cars[i].item_a != ride.a || cars[i].item_b != ride.b) continue;
+        Car driven = cars[i];
+        for (; i > 0; i--) cars[i] = cars[i - 1];
+        cars[0] = driven;
+        return;
+    }
+}
+
 static void send_list(void)
 {
     uint32_t inventory;
@@ -332,7 +358,7 @@ static void send_list(void)
     reply_len = 0;
     const char *why = collect(&inventory);
     if (!why && !normal_inventory(inventory)) why = "FAIL not your normal inventory. Finish the mission first";
-    if (!why) find_supply();
+    if (!why) { find_supply(); find_unseen(); driven_first(); }
     int64_t bank = why ? 0 : bank_cash();
     int day = why ? 0 : today();
     if (!why && failed) why = "FAIL could not read your bank, the date or the car list";
@@ -391,7 +417,7 @@ static void send_list(void)
     /* item (that is two parts), name, price, in a garage, wrecks, price cut, fair prices, best price, title */
     for (int i = 0; i < car_count; i++) {
         const Price *car = price_of(cars[i].id);
-        if (!car || !shop_car(&cars[i])) continue;
+        if (!car || !can_sell(&cars[i])) continue;
         put(comma++ ? ",\"" : "\"");
         put_item(cars[i].item_a, cars[i].item_b);
         put("|");
@@ -412,7 +438,7 @@ static void send_list(void)
         Worth w = worth_of(&cars[i], car);
         put("|");
         put_number(w.used ? 0 : w.value);
-        put(w.seen && w.stolen ? "|Stolen\"" : w.seen && w.rebuilt ? "|Rebuilt\"" : "|Clean\"");
+        put(title_of(cars[i].item_a, cars[i].item_b) & UNSEEN ? "|Found\"" : w.street ? "|Street\"" : !shop_car(&cars[i]) ? "|Story\"" : w.seen && w.stolen ? "|Stolen\"" : w.seen && w.rebuilt ? "|Rebuilt\"" : "|Clean\"");
     }
     put("]}");
     emit("dealership7.list");
@@ -524,6 +550,8 @@ static void VISE_CALL on_ask(void *user, vise_str_view_t name, vise_str_view_t t
     else if (starts(&p, end, "wreck") && field(&p, end, 16, &a) && field(&p, end, 16, &b) && field(&p, end, 10, &price)) kind = 'w';
     else if (starts(&p, end, "look") && field(&p, end, 16, &a) && field(&p, end, 16, &b) && field(&p, end, 10, &price) && price < 2
              && (p == end || field(&p, end, 16, &worn)) && !(worn >> 32)) kind = 'v'; /* and its parts as the standard version */
+    else if (starts(&p, end, "title") && field(&p, end, 16, &a) && field(&p, end, 16, &b) && field(&p, end, 10, &price)
+             && price <= (FROM_STREET | CAUGHT)) kind = 'i'; /* what is wrong with its title */
     else if (starts(&p, end, "key") && field(&p, end, 10, &a) && (a == 1 || a == 2)) kind = 'k';
     if (!kind || p != end || a >> 32 || b >> 32) return;
     if (kind == 'k') { __atomic_store_n(&key_wanted, (int32_t)a, __ATOMIC_RELEASE); return; }
@@ -536,7 +564,8 @@ static void VISE_CALL on_ask(void *user, vise_str_view_t name, vise_str_view_t t
         __atomic_store_n(&meet_cancel, kind == 'x' ? 2 : 1, __ATOMIC_RELEASE);
     }
     if (kind == 'x') return;
-    if (kind == 'f') { history_count = wrecked_count = waiting_looks = 0; return; }
+    if (kind == 'f') { history_count = wrecked_count = waiting_looks = title_count = street_count = 0; story_group = 0; return; }
+    if (kind == 'i') { set_title((uint32_t)a, (uint32_t)b, (int)price); return; }
     if (kind == 'v') { set_look((uint32_t)a, (uint32_t)b, (int)price, (uint32_t)worn); return; }
     if (kind == 'w') { set_wrecks((uint32_t)a, (uint32_t)b, (int)price); return; }
     if (kind == 'c') {

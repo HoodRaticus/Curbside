@@ -70,7 +70,7 @@ for code = 0x41, 0x5A do
     end
 end
 
-cfg.version = "1.1.1"
+cfg.version = "1.2"
 local APP = "curbside"
 local ICON = "curbside_icon.png"
 local TILE_RETRY = 10    -- seconds between tries to put the tile on the phone
@@ -113,6 +113,13 @@ local NO_SIGN = 10           -- percent of sketchy buyers who show no warning si
 -- Of all buyers: none, 1 in 17, 1 in 5, 1 in 3.
 cfg.odds = { 0, 15, TESTING and 95 or 50, TESTING and 95 or 85 }
 cfg.paces = { 2, 1, 0.5 } -- how long buyers take, by the setting
+-- Lying about a stolen or rebuilt car's title (HoodRaticus). How many percent of buyers notice, by what the car would
+-- bring with a clean title: up to, percent. The dearer the car, the better they look.
+cfg.notice = TESTING and { { math.huge, 80 } } or { { 20000, 25 }, { 50000, 40 }, { 100000, 55 }, { 170000, 70 }, { math.huge, 80 } }
+-- What one who noticed does, in percent: rob you (by the robbery setting, so Never stays never), or take it anyway.
+-- Of the rest, this many offer less and the others walk away.
+cfg.notice_robs, cfg.notice_takes, cfg.notice_offers = { 0, 10, 20, 30 }, 5, 60
+cfg.stolen_sales = 1 -- cars off the street that can be for sale at the same time
 local SHOT_PAID = 0.03       -- chance that they shoot although you paid
 local SHOT_DECLINED = 0.35   -- and when you decline
 local GUN_FIGHTS = 0.5       -- chance that they shoot when you pull a gun. Otherwise they run
@@ -205,7 +212,7 @@ local offer = nil -- the car for sale the player stands at, at a dealer: id, nam
 local notices, notice_at = {}, 0 -- each waiting notice: text, and key, what it is about
 local robbed = nil -- the robbery going on: its ad, its save, and until when you can answer
 local function empty_book()
-    return { helped = false, cars = {}, orders = {}, gone = {}, wrecks = {}, ads = {}, looks = {}, thefts = {}, dress = {}, gps = {} }
+    return { helped = false, cars = {}, orders = {}, gone = {}, wrecks = {}, ads = {}, looks = {}, thefts = {}, dress = {}, gps = {}, titles = {} }
 end
 local book = empty_book()
 local book_seen, book_ok, book_dirty = -1, false, false
@@ -293,14 +300,17 @@ end
 local HELP = {
     { "Buying a car", "Pick a car under New Cars. Free delivery comes the next morning and you pay when it arrives. Rush delivery "
         .. "costs a little extra and comes right away. Keep a garage space free, then request the car from My Vehicles." },
-    { "Used cars", "Used cars cost less, and the list changes every day. Check the miles, condition and title first. All are sold "
+    { "Used cars", "Used cars cost less, and the list changes every night. Check the miles, condition and title first. All are sold "
         .. "as is, so a cheap one can hide a surprise. Pay 'n' Spray can repair the damage." },
     { "Car dealerships", "Look for the car icons on the map. On the lot, get out and stand next to a car with a sale sticker or one "
         .. "in the showroom, then hold Y. The one you see stays there. Yours goes to your garage." },
-    { "Selling a car", "Cars you bought in a store are under Sell a Car. The dealer pays at once. A private buyer pays more, but "
-        .. "takes a while to turn up. The lower your price, the sooner they call. See My Listings." },
+    { "Selling a car", "Cars you bought here, stolen cars you registered and a few story cars are under Sell a Car. Sell With A Click pays at once. A "
+        .. "private buyer pays more, but takes a while to turn up. The lower your price, the sooner they call. See My Listings." },
     { "Meeting a buyer", "Drive the car to the spot on your map and hand it over there. Crash on the way and they pay less. Read "
-        .. "about the buyer in My Listings first. Not everyone is as nice as they sound." },
+        .. "about the buyer in My Listings first. Not everyone is as nice as they sound, and some check the title." },
+    { "Selling stolen cars", "Register a stolen car at Pay 'n' Spray to sell it here. An honest ad brings in what a stolen car is "
+        .. "worth. Want more? Lying about the title could pay off. But if your buyer catches you, it can end badly, and that lie "
+        .. "won't work again." },
     { "GPS tracker", "You can fit a tracker to a car under Sell a Car. If that car ever gets stolen, the tracker helps you find it. "
         .. "Then it is up to you to get it back." },
     { "Wrecks and saves", "Hard crashes stay in a car's history and lower its price, even after a repair. Orders, listings and "
@@ -403,6 +413,20 @@ local function read_book(text)
             end
         elseif f[1] == "W" and tonumber(f[3]) then
             table.insert(book.wrecks, { item = f[2], count = tonumber(f[3]) })
+        elseif f[1] == "Y" and tonumber(f[3]) then -- 1: stolen off the street, 2: a buyer caught the lie, 3: both
+            table.insert(book.titles, { item = f[2], is = tonumber(f[3]) })
+        elseif f[1] == "L" and tonumber(f[3]) and tonumber(f[4]) then -- an ad that lies. Apart from its line, so 1.1 can still read that
+            for _, a in ipairs(book.ads) do
+                if a.item == f[2] then
+                    a.lie, a.low = tonumber(f[3]), tonumber(f[4])
+                end
+            end
+        elseif f[1] == "Z" and tonumber(f[3]) then -- the title of a car a robber took
+            for _, t in ipairs(book.thefts) do
+                if t.slot == tonumber(f[2]) then
+                    t.title = tonumber(f[3])
+                end
+            end
         elseif f[1] == "S" and f[2] then
             table.insert(book.looks, { item = f[2], now = f[3] })
         elseif f[1] == "H" then
@@ -459,6 +483,9 @@ local function write_book()
     while #book.wrecks > WRECKS_KEPT do
         table.remove(book.wrecks, 1)
     end
+    while #book.titles > CARS_KEPT do
+        table.remove(book.titles, 1)
+    end
     while #book.looks > LOOKS_KEPT do
         table.remove(book.looks, 1)
     end
@@ -476,9 +503,15 @@ local function write_book()
         table.insert(out, string.format("A;%s;%d;%d;%d;%s", a.item, a.ask, a.claims, math.max(0, math.ceil(a.left)), a.name)
             .. (a.cash and ";" .. a.cash or "")
             .. (a.cash and a.kind and string.format(";%d;%d;%d;%d", a.kind, a.seed, a.talk, a.full or 0) or ""))
+        if a.lie then
+            table.insert(out, string.format("L;%s;%d;%d", a.item, a.lie, a.low))
+        end
     end
     for _, w in ipairs(book.wrecks) do
         table.insert(out, "W;" .. w.item .. ";" .. w.count)
+    end
+    for _, t in ipairs(book.titles) do
+        table.insert(out, "Y;" .. t.item .. ";" .. t.is)
     end
     for _, l in ipairs(book.looks) do
         table.insert(out, "S;" .. l.item .. (l.now and ";" .. l.now or ""))
@@ -500,6 +533,9 @@ local function write_book()
         if t.guns ~= 0 then
             table.insert(out, "K;" .. t.slot .. ";" .. t.guns)
         end
+        if t.title then
+            table.insert(out, "Z;" .. t.slot .. ";" .. t.title)
+        end
     end
     local ok, done, why = pcall(vise.gameui.save_set, BOOK, book_seen, table.concat(out, "\n"))
     if not (ok and done) then
@@ -520,9 +556,34 @@ local function teach_plugin()
     for _, w in ipairs(book.wrecks) do
         vise.events.emit("dealership7.ask", string.format("wreck|%s|%d", w.item, w.count))
     end
+    for _, t in ipairs(book.titles) do
+        vise.events.emit("dealership7.ask", "title|" .. t.item .. "|" .. t.is)
+    end
     for _, d in ipairs(book.dress) do
         vise.events.emit("dealership7.ask", "dress|" .. d.item .. "|" .. d.parts)
     end
+end
+
+-- What is wrong with a car's title, as in the book: 0 nothing we know of.
+function cfg.title(item)
+    for _, t in ipairs(book.titles) do
+        if t.item == item then
+            return t.is
+        end
+    end
+    return 0
+end
+
+function cfg.set_title(item, is)
+    for i, t in ipairs(book.titles) do
+        if t.item == item then
+            table.remove(book.titles, i)
+            break
+        end
+    end
+    table.insert(book.titles, { item = item, is = is })
+    book_dirty = true
+    vise.events.emit("dealership7.ask", "title|" .. item .. "|" .. is)
 end
 
 -- The car no longer has to become or stay the standard version.
@@ -699,6 +760,7 @@ local function check_book()
     book_ok = why ~= "not_read"
     book_dirty = false
     meeting, robbed = nil, nil
+    cfg.back = nil
     notices = {} -- they were about the other save
     read_book(text)
     for _, list in ipairs({ book.thefts, book.dress }) do
@@ -793,6 +855,33 @@ local function watch_orders()
     end
 end
 
+-- New used cars come at midnight, but a dealer only says so when it opens (HoodRaticus). Only after one was bought: the date
+-- is looked at while the book holds a sold listing. Who opened the store meanwhile has seen the new list already.
+function cfg.watch_restock()
+    if next(book.gone) == nil or not book_ok or waiting ~= nil or robbed ~= nil or UI.busy() or clock < (cfg.restock_check or 0) then
+        return
+    end
+    cfg.restock_check = clock + 2 * ORDER_CHECK
+    local day, hour = game_day()
+    if day == nil then
+        return
+    end
+    local due = false
+    for listing in pairs(book.gone) do
+        local on = tonumber(string.sub(listing, -7, -2)) -- the day has six digits, see listing_of
+        due = due or on ~= nil and (day > on + 1 or day > on and hour >= OPENING_HOUR)
+    end
+    if due then
+        for listing in pairs(book.gone) do
+            if tonumber(string.sub(listing, -7, -2)) ~= day then
+                book.gone[listing] = nil
+            end
+        end
+        book_dirty = true
+        tell("Curbside is open. New used cars are in.", "restock")
+    end
+end
+
 -- ---- ads: cars waiting for a private buyer ----
 
 local function meets(a)
@@ -863,9 +952,64 @@ local function profile(a)
     }
 end
 
+-- What this buyer does about a lie in the ad: nil doesn't notice, "rob", "take" it anyway, "offer" less or "walk" away.
+-- One who came to rob you doesn't look at papers. Settled with the buyer, like everything about them.
+function cfg.noticed(a)
+    if not a.lie or a.seed == nil or a.kind == SKETCHY and about(a, 12, 100) < cfg.odds[cfg.rob] or about(a, 14, 100) >= a.lie then
+        return nil
+    end
+    local n, robs = about(a, 15, 100), cfg.notice_robs[cfg.rob]
+    return n < robs and "rob" or n < robs + cfg.notice_takes and "take" or about(a, 16, 100) < cfg.notice_offers and "offer" or "walk"
+end
+
 -- Settled the moment the buyer turns up, so asking again or loading the save changes nothing.
 local function is_robber(a)
-    return a.kind == SKETCHY and about(a, 12, 100) < cfg.odds[cfg.rob]
+    return a.kind == SKETCHY and about(a, 12, 100) < cfg.odds[cfg.rob] or cfg.noticed(a) == "rob"
+end
+
+-- The buyer looked at the papers. From then on nobody believes a clean title of this car. Returns true if that
+-- changed the deal.
+function cfg.unmask(a)
+    local does = cfg.noticed(a)
+    if does == nil then
+        return false
+    end
+    a.talk = 1
+    book_dirty = true
+    hush(a.item)
+    say("the buyer noticed the lie about the title: " .. does)
+    if does == "rob" then
+        tell("\"Nice car. Where did you get it?\"", a.item)
+        return false
+    elseif does == "take" then
+        tell("\"That title is fake. I don't care.\"", a.item)
+        return false
+    end
+    local old = cfg.title(a.item)
+    cfg.set_title(a.item, old >= 2 and old or old + 2)
+    a.claims = a.claims - a.claims % (CLEAN_TITLE * 2)
+    local low = math.min(a.low, a.ask)
+    a.lie, a.low = nil, nil
+    if does == "walk" then
+        for i, other in ipairs(book.ads) do
+            if other == a then
+                table.remove(book.ads, i)
+                break
+            end
+        end
+        if meeting == a.item then
+            meeting = nil
+            vise.events.emit("dealership7.ask", "unmeet")
+        end
+        hush(a.item, true)
+        tell("\"This title is fake!\" Your buyer walks off.")
+        tell("Your ad is down. List it again, without the lie.")
+        return true
+    end
+    a.was, a.full, a.ask, a.talk = a.was or a.ask, nil, low, 2
+    tell("\"Fake title! I'm only gonna pay " .. money(low) .. ".\"", a.item)
+    tell("Take it or keep the car. See My Listings.", a.item)
+    return true
 end
 
 -- n: 0 to 99
@@ -922,6 +1066,8 @@ end
 local function talk_down(a)
     if a.kind == nil or a.talk ~= 0 then
         return false
+    elseif cfg.noticed(a) then
+        return cfg.unmask(a)
     end
     a.talk = 1
     book_dirty = true
@@ -1025,7 +1171,7 @@ local function mark_ad(d, text)
         return
     end
     if string.find(text, "no longer yours", 1, true) or string.find(text, "out of date", 1, true)
-        or string.find(text, "not bought in a store", 1, true) then
+        or string.find(text, "can't sell that car", 1, true) then
         tell("Your ad for the " .. d.name .. " is down: " .. text)
         return
     end
@@ -1046,7 +1192,7 @@ end
 
 local function ask_meeting(a)
     if hunted() then -- one mark and one fight at a time
-        tell("Get your stolen " .. hunted().name .. " back first, or give up on it in Stolen Cars.")
+        tell("Get your stolen " .. hunted().name .. " back first, or give up on it in Stolen From You.")
         return
     end
     hush(a.item)
@@ -1196,6 +1342,32 @@ local function confirm(title, body, yes_word, run)
     end, { options = { yes_word, "Cancel" }, background = false })
 end
 
+-- Who pays at once (HoodRaticus): one of the game's own dealers, whose sign says "Sell your car with one quick click". A stolen
+-- car goes to a made-up place that doesn't ask. The words on the row, those before you sell, and those
+-- under the picture while you are on the row.
+function cfg.quick_buyer(title)
+    if title == "Street" or title == "Stolen" then
+        return "Sell to Five Finger Autos", "\"No title? No problem.\" Five Finger Autos pays ",
+            "A shady online marketplace for cars. Yours is sold instantly."
+    end
+    return "Sell With A Click", "Sell With A Click pays ", "A used car dealer in Southside. Your car is sold instantly."
+end
+
+-- Before a car from the story is sold or listed (HoodRaticus's words).
+function cfg.ask_story(car, run)
+    local name = car[2]
+    if car[11] then
+        confirm("Did you steal this car?", "Curbside didn't see you register the " .. name .. ", so it can't tell where it came from. "
+            .. "If you got it from the story, you can't get it back. Do you really want to sell it?", "Yes, sell it", function()
+                cfg.set_title(car[1], 1)
+                run()
+            end)
+        return
+    end
+    confirm("Sell a story car?", "The " .. name .. " is a car that you received from the main story. Do you really want to sell it? "
+        .. "You can't get it back.", "Yes, sell it", run)
+end
+
 -- ---- pictures of the cars, next to the menu (HoodRaticus) ----
 -- The game's own picture of each model, from its own files: our ID=the picture's key. Made by
 -- src/recorder/photo_keys.py. VISE holds 32 for all mods together, so only the last few stay loaded, and none once
@@ -1327,7 +1499,7 @@ function photos.tidy(keep)
 end
 
 -- In the middle of the empty part of the screen, where HoodRaticus drew it.
-function photos.draw(car)
+function photos.draw(car, about) -- about: what the row you are on does, instead of the words on the picture
     local Draw, colors, face = UI.draw, UI.look.colors, "plain"
     local left = UI.look.pause.panel_w
     local room = Draw.width() - left
@@ -1351,10 +1523,10 @@ function photos.draw(car)
         capline = true, max_width = w - 220 })
     Draw.text(money(car.price), x + w - 24, y + h + 22, { size = Draw.cap_size(18, face), face = face,
         color = colors.text, capline = true, align = "right" })
-    Draw.text(car.own and "Example picture: your car can look different."
+    Draw.text(about or car.own and "Example picture: your car can look different."
         or car.used and "Example picture: color and wear can be different." or "The color can be different.",
-        x + 24, y + h + 60, { size = Draw.cap_size(13, face), face = face, color = colors.footer, capline = true,
-        max_width = w - 48 })
+        x + 24, y + h + 60, { size = Draw.cap_size(13, face), face = face, color = about and colors.text or colors.footer,
+        capline = true, max_width = w - 48 })
 end
 
 -- Makes a page show the car of the row you are on, or its own car.
@@ -1370,7 +1542,7 @@ function photos.on(page, car)
         if now == nil or photos.broken then
             return
         end
-        local ok, why = pcall(photos.draw, now)
+        local ok, why = pcall(photos.draw, now, row and row.about)
         if not ok then
             photos.broken = true
             say("pictures are off: " .. string.sub(tostring(why), 1, 200))
@@ -1430,6 +1602,8 @@ end
 local function ad_page(from, list, car)
     local id, name, wrecks, fair, cap, title = car[1], car[2], car[5], car[7], car[8], car[9]
     local old = ad_for(id)
+    local dirty = title ~= "Clean" -- then a clean title is a lie, and only for a buyer you meet
+    local lie, meet
     local claims, asks = 0, {}
     local apart = old and not meets(old) and NO_MEETING or 0
     local pace = UI.info("Buyer", "")
@@ -1465,19 +1639,24 @@ local function ad_page(from, list, car)
         choose(index)
     end)
     local rows = {}
-    local function claim_row(label, bit, why_not)
+    local function claim_row(label, bit, why_not, lies)
         if fair[bit + 1] <= 0 then
             table.insert(rows, UI.info(label, why_not))
             return
         end
-        local on = old == nil or old.claims % (bit * 2) >= bit
+        local on = old == nil and not lies or old ~= nil and old.claims % (bit * 2) >= bit
         claims = claims + (on and bit or 0)
         table.insert(rows, UI.toggle(label, on, function(yes)
             claims = claims + (yes and bit or -bit)
+            if yes and lies and apart > 0 then
+                apart, meet.value = 0, true
+            end
             work_out(asks[price.index][4])
         end))
+        return rows[#rows]
     end
-    claim_row("Clean title", CLEAN_TITLE, "No, " .. string.lower(title))
+    lie = claim_row(dirty and "Lie: clean title" or "Clean title", CLEAN_TITLE, cfg.title(id) >= 2 and "No, they found out"
+        or "No, " .. string.lower(title == "Street" and "stolen" or title), dirty)
     claim_row("Never in a wreck", NEVER_WRECK, wrecks > 0 and "No, " .. wreck_words(wrecks) or "No, rebuilt")
     work_out(100)
     for i, a in ipairs(asks) do
@@ -1487,21 +1666,41 @@ local function ad_page(from, list, car)
     end
     table.insert(rows, price)
     table.insert(rows, pace)
-    table.insert(rows, UI.toggle("Meet the buyer", apart == 0, function(yes)
+    meet = UI.toggle("Meet the buyer", apart == 0, function(yes)
         apart = yes and 0 or NO_MEETING
+        if dirty and not yes and claims % (CLEAN_TITLE * 2) >= CLEAN_TITLE then
+            claims, lie.value = claims - CLEAN_TITLE, false
+        end
         work_out(asks[price.index][4])
-    end))
+    end)
+    table.insert(rows, meet)
     table.insert(rows, UI.action(old and "Change the ad" or "List it", function()
         local chosen, current = asks[price.index], ad_for(id)
         if current == nil and #book.ads >= ADS_LIMIT then
             explain("You already have " .. ADS_LIMIT .. " cars for sale.")
             return
         end
-        todo = function()
-            UI.close_all()
+        local street, listed = 0, nil
+        for _, a in ipairs(book.ads) do
+            if a.item ~= id and cfg.title(a.item) % 2 == 1 then
+                street, listed = street + 1, a.name
+            end
+        end
+        if title == "Street" and street >= cfg.stolen_sales then
+            explain("You can only have one stolen car for sale at a time. Sell the " .. listed .. " first, or take its ad down.")
+            return
+        end
+        local function place()
             local before = drop_ad(id)
             table.insert(book.ads, { item = id, name = name, ask = chosen[1], claims = claims + apart,
                 left = wait_time(chosen[2]) })
+            if dirty and claims % (CLEAN_TITLE * 2) >= CLEAN_TITLE then
+                local ad = book.ads[#book.ads]
+                for i = #cfg.notice, 1, -1 do
+                    ad.lie = fair[CLEAN_TITLE + 1] <= cfg.notice[i][1] and cfg.notice[i][2] or ad.lie
+                end
+                ad.low = math.max(50, math.floor(fair[1] * 0.6 / 50) * 50) -- what one who notices offers: a bit under the price once caught
+            end
             if write_book() then
                 say(string.format("ad for the %s: %s, claims %d, buyer in %d seconds", name, money(chosen[1]), claims + apart,
                     math.ceil(book.ads[#book.ads].left)))
@@ -1515,14 +1714,26 @@ local function ad_page(from, list, car)
                 tell("Your save can't be written now. The ad was not placed.")
             end
         end
+        if car[10] and not old then
+            cfg.ask_story(car, place)
+        else
+            todo = function()
+                UI.close_all()
+                place()
+            end
+        end
     end, { id = "list" }))
-    local page = menu(name, rows, { footer = "Meeting the buyer brings in more" })
+    local page = menu(name, rows, { footer = dirty and fair[CLEAN_TITLE + 1] > 0 and "A buyer may see through a lie" or "Meeting the buyer brings in more" })
     -- The menu shows copies of these rows, so from here on change the copies.
     for i, row in ipairs(rows) do
         if row == price then
             price = page.rows[i]
         elseif row == pace then
             pace = page.rows[i]
+        elseif row == lie then
+            lie = page.rows[i]
+        elseif row == meet then
+            meet = page.rows[i]
         end
     end
     page.parent = from
@@ -1593,6 +1804,7 @@ local function stolen_car(r, name)
             t.listing, t.worn = c.listing, c.worn
         end
     end
+    t.title = cfg.title(r.item) > 0 and cfg.title(r.item) or nil
     return t, tracked
 end
 
@@ -1690,6 +1902,9 @@ local function came_back(d, result, text)
         table.insert(book.cars, { item = item, listing = t.listing, worn = t.worn })
         vise.events.emit("dealership7.ask", string.format("car|%s|%s|%d", item, t.listing, t.worn))
     end
+    if t.title then
+        cfg.set_title(item, t.title)
+    end
     if t.wrecks > 0 then
         table.insert(book.wrecks, { item = item, count = t.wrecks })
         vise.events.emit("dealership7.ask", string.format("wreck|%s|%d", item, t.wrecks))
@@ -1725,6 +1940,11 @@ local function fitted(d, result, text)
         book.gps[string.sub(d.line, 5)] = true
         book_dirty = true
         tell("GPS tracker fitted: " .. d.name .. ".")
+        -- Back to the page it was bought on (HoodRaticus), with the new balance.
+        todo = function()
+            cfg.back = { item = string.sub(d.line, 5), tab = cfg.gps_tab or 3 }
+            open_store()
+        end
     else
         tell(text)
     end
@@ -1876,8 +2096,10 @@ local function unpack_list(list)
         for n in string.gmatch(fair, "%d+") do
             table.insert(prices, tonumber(n))
         end
+        -- Then whether to ask first. Story: a car from the story, with a clean title. Found: registered, but the plugin
+        -- did not see it happen, so it is not quite sure (the last one).
         table.insert(sell, { id, name, tonumber(price), parked == "1", tonumber(wrecks), tonumber(cut), prices,
-            tonumber(cap), title })
+            tonumber(cap), title == "Story" and "Clean" or title == "Found" and "Street" or title, title == "Story" or title == "Found", title == "Found" })
     end
     table.sort(buy, function(a, b) -- cheapest first
         return a[3] < b[3] or a[3] == b[3] and a[2] < b[2]
@@ -2071,6 +2293,21 @@ function cfg.to_the_deal(first, listings)
     end
 end
 
+-- Straight to a car's own page, under Sell a Car or My Listings.
+function cfg.to_the_car(first, tabs, back)
+    local cars = tabs[back.tab].menu
+    for i, row in ipairs(cars.rows) do
+        if row.id == (back.tab == 4 and "ad" or "") .. back.item then
+            cars.parent = first
+            first.selected = back.tab
+            UI.replace(first, cars)
+            cars.selected = i
+            row.on_select(cars, row)
+            return
+        end
+    end
+end
+
 -- What you can only read comes first, what you can pick is together below it (HoodRaticus).
 local function facts_first(rows)
     local facts, picks = {}, {}
@@ -2082,7 +2319,7 @@ local function facts_first(rows)
 end
 
 -- Under Sell a Car and in My Listings (HoodRaticus).
-local function gps_row(rows, list, id, name)
+local function gps_row(rows, list, id, name, tab) -- tab: the page it is on, 3 Sell a Car, 4 My Listings
     if book.gps[id] then
         table.insert(rows, UI.info("GPS tracker", "Fitted"))
     elseif book_ok then
@@ -2094,6 +2331,7 @@ local function gps_row(rows, list, id, name)
             confirm("Fit a GPS tracker?", money(GPS_PRICE) .. " comes out of your bank account. If the " .. name
                 .. " is stolen, the tracker finds it about " .. math.floor(GPS_FINDS * 100 + 0.5)
                 .. "% of the time. It works for one theft.", "Buy", function()
+                    cfg.gps_tab = tab
                     send_deal("gps|" .. id, name)
                 end)
         end, { id = "gps", badge = money(GPS_PRICE) }))
@@ -2138,6 +2376,17 @@ local function show_store(list)
         local pictured = { id = ids[name] or "none", name = name, price = price, own = true }
         table.insert(sell, UI.action(name, function(from)
             local rows = { UI.info("Accidents", wrecks == 0 and "Clean" or wreck_words(wrecks)) }
+            local title, honest = car[9], 0
+            for i, fair in ipairs(car[7]) do
+                if title == "Clean" or i % 2 == 1 then -- what it brings without a lie
+                    honest = math.max(honest, fair)
+                end
+            end
+            if car[10] and not car[11] then
+                table.insert(rows, 1, UI.info("Story car", "From the main story"))
+            elseif title ~= "Clean" then
+                table.insert(rows, 1, UI.info("Title", title == "Street" and "Stolen, falsely registered" or title))
+            end
             if cut > 0 then
                 table.insert(rows, UI.info("Price cut", cut .. "% off"))
             end
@@ -2152,19 +2401,27 @@ local function show_store(list)
                     else
                         ad_page(here, list, car)
                     end
-                end, { id = "advertise", badge = car[7][1] > 0 and "About " .. money(math.max(table.unpack(car[7]))) or "Not seen yet" }))
+                end, { id = "advertise", badge = car[7][1] > 0 and "About " .. money(honest) or "Not seen yet" }))
             end
-            table.insert(rows, UI.action("Sell to the dealer", function()
+            local quick, pays, about = cfg.quick_buyer(title)
+            table.insert(rows, UI.action(quick, function()
                 if parked then
                     explain(take_out(name))
                     return
                 end
-                confirm("Sell the " .. name .. "?", "You get " .. money(price) .. " in your bank account. "
-                    .. "The car is gone for good, with anything left in its trunk. Stand next to it, with nobody inside.", "Sell", function()
-                        send_deal(string.format("sell|%s|%d", id, price), name)
-                    end)
-            end, { id = "sell", badge = parked and "In a garage" or money(price) }))
-            gps_row(rows, list, id, name)
+                local function sure()
+                    confirm("Sell the " .. name .. "?", pays .. money(price) .. " into your bank account. "
+                        .. "The car is gone for good, with anything left in its trunk. Stand next to it, with nobody inside.", "Sell", function()
+                            send_deal(string.format("sell|%s|%d", id, price), name)
+                        end)
+                end
+                if car[10] then
+                    cfg.ask_story(car, sure)
+                else
+                    sure()
+                end
+            end, { id = "sell", badge = parked and "Garaged" or money(price), about = about }))
+            gps_row(rows, list, id, name, 3)
             local page = photos.on(menu(name, facts_first(rows), { footer = "Bank: " .. money(list.bank) }), pictured)
             page.parent = from
             UI.replace(from, page)
@@ -2281,7 +2538,7 @@ local function show_store(list)
                 end, { id = "change" }))
             end
             if meeting ~= a.item and car then -- at the meeting all 8 rows can be in use
-                gps_row(rows, list, a.item, a.name)
+                gps_row(rows, list, a.item, a.name, 4)
             end
             table.insert(rows, UI.action(a.full and "Send them away" or a.was and "Keep the car" or "Take it down", function()
                 todo = function()
@@ -2318,18 +2575,22 @@ local function show_store(list)
     local main = {
         page("New Cars", kinds, "Nothing in stock"),
         page("Used Cars", used, book_ok and "Come back tomorrow" or "Not available on this save"),
-        page("Sell a Car", sell, "No cars bought in a store"),
+        page("Sell a Car", sell, "No cars to sell yet"),
         page("My Listings", ads, "Nothing for sale"),
         page("On Order", orders, "Nothing on order"),
     }
     if #stolen > 0 then
-        table.insert(main, page("Stolen Cars", stolen))
+        table.insert(main, page("Stolen From You", stolen))
     end
     table.insert(main, UI.submenu("Settings", cfg.page()))
     local first = cfg.gear(menu("Curbside", main, { footer = "Bank: " .. money(list.bank) }))
     first:open()
     claim(true)
-    if list.here and meeting ~= nil then
+    local back = cfg.back
+    cfg.back = nil
+    if back then
+        cfg.to_the_car(first, main, back)
+    elseif list.here and meeting ~= nil then
         cfg.to_the_deal(first, main[4].menu)
     end
 end
@@ -2351,6 +2612,7 @@ vise.events.on("dealership7.list", function(list)
     end
     waiting = nil
     if list.why then
+        cfg.back = nil
         tell((string.gsub(tostring(list.why), "^FAIL ", "")))
     else
         tidy_book(list.day)
@@ -2391,6 +2653,13 @@ local function forget_car(item)
     for i, c in ipairs(book.cars) do
         if c.item == item then
             table.remove(book.cars, i)
+            book_dirty = true
+            break
+        end
+    end
+    for i, t in ipairs(book.titles) do
+        if t.item == item then
+            table.remove(book.titles, i)
             book_dirty = true
             break
         end
@@ -2683,6 +2952,9 @@ vise.events.on("dealership7.result", function(result)
         end
         if not selling then
             tell("It's in your garage. See My Vehicles.")
+            if listing and d.order == nil then
+                tell("This one won't be restocked until tomorrow.")
+            end
         end
     else
         tell(text)
@@ -2752,7 +3024,7 @@ vise.events.on("dealership7.arrived", function(car)
         tell("Your " .. tostring(car.name) .. " turns out to be stolen.")
     end
     if car.hidden or car.stolen then
-        tell("It sells for less.")
+        tell("An honest ad brings in less now.")
     end
 end)
 
@@ -2785,6 +3057,7 @@ vise.events.on("dealership7.wreck", function(car)
         if offer > 0 then
             a.was, a.full = a.was or a.ask, nil
             a.ask, a.claims = offer, claims
+            a.low = a.low and round50(a.low * ANGRY)
             say(string.format("crashed on the way: the offer for the %s is now %s", a.name, money(offer)))
             hush(a.item)
             tell("Your buyer won't like that.", a.item)
@@ -2795,6 +3068,23 @@ vise.events.on("dealership7.wreck", function(car)
     if drop_ad(car.item) then
         tell("Your ad for it is down. List it again.")
     end
+end)
+
+-- A car off the street was registered at Pay 'n' Spray. The plugin saw it happen.
+vise.events.on("dealership7.registered", function(car)
+    if type(car) ~= "table" or type(car.item) ~= "string" or not book_ok then
+        return
+    end
+    cfg.set_title(car.item, 1)
+    if car.name == "" and car.never then
+        tell("Curbside doesn't deal in vehicles like this.")
+        return
+    elseif car.name == "" then
+        tell("Curbside can't sell this vehicle yet. That may change in a future update.")
+        return
+    end
+    tell(car.name .. " registered.")
+    tell("It's under Sell a Car in Curbside. It still counts as stolen.")
 end)
 
 -- Puts the tile on the phone. A phone that is put away answers "not yet", so this repeats.
@@ -2916,6 +3206,7 @@ vise.on_tick(function(dt)
         watch_help()
     end
     watch_orders()
+    cfg.watch_restock()
     watch_ads(dt or 0)
     watch_thefts(dt or 0)
     watch_robbery(dt or 0)

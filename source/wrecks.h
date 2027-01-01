@@ -67,8 +67,18 @@ static int wreck_cut(int count) { return count <= 0 ? 0 : count >= 4 ? 25 : 5 + 
 
 static void send_wreck(uint32_t a, uint32_t b, const Price *car, int count);
 static void upset_buyer(uint32_t a, uint32_t b);
+static void street_seen(const uint64_t handle[2]); /* registered.h */
 
-/* Is this physical car one the player bought in a store? */
+/* Cars the story gives the player that Pay 'n' Spray buys too (HoodRaticus looked, 31 December 2026). Any other story car
+ * is never for sale here, because the story could still need it. What they share is the storage's own group. */
+static int is_story(uint32_t model, uint32_t item_a)
+{
+    static const uint32_t CARS[] = {0x35aa3a7c, 0xca1cb05d, 0x981cf7ea, 0x53700765, 0xa2b0b1d7}; /* coquette2, hustler, gauntlet4, kamacho, jugular */
+    for (size_t i = 0; i < COUNT(CARS); i++) if (CARS[i] == model) return story_group && item_a == story_group;
+    return 0;
+}
+
+/* Is this physical car one the player bought in a store, stole and registered, or got from the story? */
 static int is_ours(const uint64_t handle[2])
 {
     uint32_t number, tie[6], inventory;
@@ -81,7 +91,12 @@ static int is_ours(const uint64_t handle[2])
     if (open_inventory(&inventory) || inventory != tie[0]) return 0;
     Guid guid = {{tie[3], tie[2], tie[5], tie[4]}}; /* the same order as in find_body */
     if (!get_item(inventory, guid, &item) || !vehicle_record(inventory, guid, record)) return 0;
-    if ((uint32_t)(record[2] >> 32) != (guid.w[3] ^ SHOP_SERIAL)) return 0;
+    if (!story_group) { /* no list was made yet in this save */
+        Guid storage, properties;
+        if (find_collections(inventory, &storage, &properties)) story_group = storage.w[2];
+    }
+    if ((uint32_t)(record[2] >> 32) != (guid.w[3] ^ SHOP_SERIAL) && !(title_of(guid.w[2], guid.w[3]) & FROM_STREET)
+        && !is_story(item.id, guid.w[2])) return 0;
     ride.price = price_of(item.id);
     ride.a = guid.w[2];
     ride.b = guid.w[3];
@@ -172,6 +187,7 @@ static void wreck_tick(double dt)
     if (!ride.ours || c.returns[0] != ride.car.handle[0] || c.returns[1] != ride.car.handle[1]) {
         ride.known = 0;
         ride.ours = is_ours(c.returns);
+        if (!ride.ours) street_seen(c.returns);
         return;
     }
 
