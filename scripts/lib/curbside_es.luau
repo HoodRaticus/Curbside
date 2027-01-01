@@ -88,8 +88,8 @@ return { name = "Español", texts = {
 ["Then pull over and get out."] = "Luego para y bájate.",
 
 -- The ad
-["Asking price"] = "Precio", ["Buyer"] = "Comprador", ["Fast"] = "Rápido", ["Fairly fast"] = "Bastante rápido", ["Normal"] = "Normal",
-["Slow"] = "Lento", ["Very slow"] = "Muy lento", ["Clean title"] = "Papeles en regla", ["Lie: clean title"] = "Mentir en los papeles",
+["Asking price"] = "Precio", ["Buyer"] = "Comprador", ["Buyer comes"] = "El comprador llega", ["Fast"] = "Rápido", ["Fairly fast"] = "Bastante rápido", ["Normal speed"] = "A ritmo normal", ["Normal"] = "Normal",
+["Slowly"] = "Despacio", ["Very slowly"] = "Muy despacio", ["Clean title"] = "Papeles en regla", ["Lie: clean title"] = "Mentir en los papeles",
 ["Never in a wreck"] = "Sin accidentes", ["No, they found out"] = "Te pillaron", ["No, stolen"] = "No, robado", ["No, rebuilt"] = "No, reconstruido",
 ["No, {1} wrecks"] = "No, {1} accidentes", ["No, 1 wreck"] = "No, 1 accidente", ["Meet the buyer"] = "Ver al comprador", ["Change the ad"] = "Cambiar el anuncio", ["List it"] = "Publicarlo",
 ["A buyer may see through a lie"] = "Un comprador puede notar la mentira", ["Meeting the buyer brings in more"] = "Quedar con el comprador da más",

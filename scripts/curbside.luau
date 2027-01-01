@@ -316,7 +316,7 @@ function cfg.alert(o)
     return UI.alert(o)
 end
 
-cfg.version = "1.5"
+cfg.version = "1.5.1"
 local APP = "curbside"
 local ICON = "curbside_icon.png"
 local TILE_RETRY = 10    -- seconds between tries to put the tile on the phone
@@ -429,8 +429,8 @@ end
 local NICE_WORDS = { "Can't wait to see it!", "Is it still for sale?", "I'll bring the money.", "Looks great!", "Need it for work." }
 local ODD_WORDS = { "Come alone.", "No questions, ok?", "Don't tell anyone.", "Need it tonight.", "Leave your phone." }
 -- Asking prices, in percent of the fair price, and how much longer each one takes.
-local ASKS = { { 90, 0.5, "Fast" }, { 95, 0.75, "Fairly fast" }, { 100, 1, "Normal" },
-    { 105, 2, "Slow" }, { 110, 4, "Very slow" } }
+local ASKS = { { 90, 0.5, "Fast" }, { 95, 0.75, "Fairly fast" }, { 100, 1, "Normal speed" },
+    { 105, 2, "Slowly" }, { 110, 4, "Very slowly" } }
 local ANGRY = 0.9            -- what is left of the price when you crash on the way to the buyer
 local NOTICE_SIZE = 44   -- letters that fit on one of the game's notices
 local NOTICE_GAP = 5
@@ -2108,7 +2108,7 @@ local function ad_page(from, list, car)
     local lie, meet
     local claims, asks = 0, {}
     local apart = old and not meets(old) and NO_MEETING or 0
-    local pace = UI.info("Buyer", "")
+    local pace = UI.info("Buyer comes", "") -- how fast, at this price
     local price
     local function choose(index)
         price.index = index

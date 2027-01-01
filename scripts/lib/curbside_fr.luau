@@ -88,8 +88,8 @@ return { name = "Français", texts = {
 ["Then pull over and get out."] = "Puis arrêtez-vous et descendez.",
 
 -- The ad
-["Asking price"] = "Prix", ["Buyer"] = "Acheteur", ["Fast"] = "Rapide", ["Fairly fast"] = "Assez rapide", ["Normal"] = "Normal",
-["Slow"] = "Lent", ["Very slow"] = "Très lent", ["Clean title"] = "Papiers en règle", ["Lie: clean title"] = "Mentir sur les papiers",
+["Asking price"] = "Prix", ["Buyer"] = "Acheteur", ["Buyer comes"] = "L'acheteur arrive", ["Fast"] = "Vite", ["Fairly fast"] = "Assez vite", ["Normal speed"] = "À vitesse normale", ["Normal"] = "Normal",
+["Slowly"] = "Lentement", ["Very slowly"] = "Très lentement", ["Clean title"] = "Papiers en règle", ["Lie: clean title"] = "Mentir sur les papiers",
 ["Never in a wreck"] = "Sans accident", ["No, they found out"] = "Démasqué", ["No, stolen"] = "Non, volée", ["No, rebuilt"] = "Non, refaite",
 ["No, {1} wrecks"] = "Non, {1} accidents", ["No, 1 wreck"] = "Non, 1 accident", ["Meet the buyer"] = "Voir l'acheteur", ["Change the ad"] = "Modifier l'annonce", ["List it"] = "Publier l'annonce",
 ["A buyer may see through a lie"] = "Un acheteur peut flairer le mensonge", ["Meeting the buyer brings in more"] = "Un rendez-vous rapporte plus",
