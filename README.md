@@ -1,12 +1,10 @@
-<p align="center"><img src="images/icon.png" width="128" alt="Curbside icon"></p>
+<p align="center"><img src="images/banner.jpg" alt="Curbside: at a used car lot, about to buy an Emperor Sultan for $4,500"></p>
 
 <h1 align="center">Curbside</h1>
 
 <p align="center">by HoodRaticus</p>
 
-<p align="center"><b>Buy and sell cars and motorcycles in GTA 6 story mode, on your phone or at the game's own dealerships.</b></p>
-
-![New cars in the Curbside app, with a picture and price](images/new-cars.jpg)
+<p align="center"><b>Buy, sell and trade in cars and motorcycles in GTA 6 story mode, on your phone or at the game's own dealerships.</b></p>
 
 Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain on the used car list, or walk onto one of 11 lots around Leonida and buy the car in front of you. When you get tired of your ride, trade it in, sell it on the spot, or meet a private buyer who pays more. Just remember that not everyone is as nice as they sound.
 
@@ -23,7 +21,7 @@ Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain 
 - **Upgrades count.** Parts from the mod shop raise what a dealer or a private buyer pays. The app lists what each one adds.
 - **Used cars** with mileage, condition and a title. The list changes every night at midnight. A star marks a special edition that comes with upgrades.
 - **Delivery.** Free the next morning, or $250 for a rush delivery that takes about 30 seconds.
-- **Sell your cars and motorcycles.** Take Sell With A Click's money at once, or place an ad and meet a buyer somewhere in the city.
+- **Sell your cars and motorcycles.** Take Sell With A Click's money at once, or place an ad and meet a buyer somewhere in the city. Ask less and somebody comes sooner, ask more and it takes longer. The ad shows how fast.
 - **Sell stolen cars.** Register one at Pay 'n' Spray first. Then be honest about the title, or lie and hope nobody checks. Five Finger Autos buys it with no questions asked.
 - **Car history.** Crashes stay on a car's record and lower its price.
 - **GPS trackers.** Fit the normal or the advanced one, just in case.
@@ -36,7 +34,7 @@ Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain 
 | | |
 |---|---|
 | ![The Curbside app on the phone](images/phone.jpg) | ![The first page of the app](images/app.jpg) |
-| ![Buying a used car at a dealership](images/dealership.jpg) | ![Mileage, condition and title before you buy](images/question.jpg) |
+| ![New cars in the Curbside app, with a picture and price](images/new-cars.jpg) | ![Mileage, condition and title before you buy](images/question.jpg) |
 | ![The settings: how fast buyers come, robberies, map icons](images/settings.jpg) | ![All 11 dealerships on the map](images/map.jpg) |
 
 ![Trading in a car at a dealership: you only pay the difference](images/trade-in.jpg)
@@ -61,8 +59,10 @@ Browse 158 new cars and 18 motorcycles on the in-game phone, hunt for a bargain 
 [aVIary](https://github.com/CrumbleCode/aVIary) is a free, open-source mod manager for GTA 6 that installs, updates and removes mods for you.
 
 1. Back up your story saves.
-2. In aVIary, go to **My mods**, then **Add a mod**, and paste the link to this page.
+2. In aVIary, search for **Curbside** and press **Install**.
 3. Make sure VISE is installed and switched on too.
+
+A new version can take a few hours to show up there. The newest one is always under [Releases](../../releases/latest).
 
 ### By hand
 
