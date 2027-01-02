@@ -40,6 +40,7 @@
  *   extra|item|item|body|body|n|parts   the upgrades a car was last seen with (upgrades.h): dollars of bodywork now and when it
  *                            was registered, then the other parts: n of now, the rest of then
  * "dealership7.extras" is sent when that changes.
+ * "dealership7.street" is sent a few seconds after the player drives off in a car that is not theirs but could be sold.
  * "dealership7.registered" is sent when a car off the street becomes the player's (registered.h). No name: we can't sell it.
  * "dealership7.arrived" is sent once, when a used car first shows up.
  * Models and items are hexadecimal, prices are decimal. The script only shows
@@ -286,6 +287,14 @@ static void send_hunt(const char *state, const char *text, int meters)
     put_number(hunt.blip);
     put("}");
     emit("dealership7.hunt");
+}
+
+/* The player has been driving a car off the street that could be sold. */
+static void send_street(void)
+{
+    reply_len = 0;
+    put("{\"sell\":true}");
+    emit("dealership7.street");
 }
 
 /* car: 0 if it is none we can sell. */

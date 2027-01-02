@@ -523,7 +523,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)
     info->abi_major = 1;
     info->abi_minor = 4;
     info->name = view("Curbside");
-    info->version = view("1.5.2");
+    info->version = view("1.5.3");
     info->author = view("HoodRaticus");
 
     vise_target_image_info_v1 image = {0};
@@ -542,6 +542,6 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)
         return status;
     }
     host->register_hud(host->ctx, on_hud, 0, &handle); /* fine without it: the log has everything */
-    say(VISE_LOG_INFO, "Ready. Curbside 1.5.2");
+    say(VISE_LOG_INFO, "Ready. Curbside 1.5.3");
     return VISE_OK;
 }

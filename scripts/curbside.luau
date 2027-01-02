@@ -316,7 +316,7 @@ function cfg.alert(o)
     return UI.alert(o)
 end
 
-cfg.version = "1.5.2"
+cfg.version = "1.5.3"
 local APP = "curbside"
 local ICON = "curbside_icon.png"
 local TILE_RETRY = 10    -- seconds between tries to put the tile on the phone
@@ -724,8 +724,8 @@ local function read_book(text)
             end
         elseif f[1] == "S" and f[2] then
             table.insert(book.looks, { item = f[2], now = f[3] })
-        elseif f[1] == "H" then
-            book.helped = true
+        elseif f[1] == "H" then -- 2: the hint about stolen cars was shown too
+            book.helped, book.hinted = true, book.hinted or f[2] == "2"
         elseif f[1] == "P" and f[2] then
             book.gps[f[2]] = f[3] == "2" and 2 or 1
         elseif f[1] == "D" and f[3] and tonumber(f[2]) then
@@ -791,7 +791,7 @@ local function write_book()
     end
     local out = {}
     if book.helped then
-        table.insert(out, "H;1")
+        table.insert(out, book.hinted and "H;2" or "H;1")
     end
     for _, c in ipairs(book.cars) do
         table.insert(out, "C;" .. c.item .. ";" .. c.listing .. ";" .. c.worn)
@@ -1169,6 +1169,7 @@ local function check_book()
         #book.orders, #book.cars, #book.wrecks, #book.ads)
         or "this save's data could not be read, so no orders or used cars")
     help_at = clock + HELP_WAIT
+    cfg.street_until = 0
     teach_plugin()
 end
 
@@ -3670,6 +3671,14 @@ vise.events.on("dealership7.wreck", function(car)
     end
 end)
 
+-- The player drives a stolen car that could be sold. Good for a few seconds: they may get out again.
+cfg.street_until = 0
+vise.events.on("dealership7.street", function()
+    if book_ok and not book.hinted then
+        cfg.street_until = clock + 10
+    end
+end)
+
 -- A car off the street was registered at Pay 'n' Spray. The plugin saw it happen.
 vise.events.on("dealership7.registered", function(car)
     if type(car) ~= "table" or type(car.item) ~= "string" or not book_ok then
@@ -3755,6 +3764,20 @@ local function watch_help()
     tell("New on your phone: Curbside. Buy and sell cars there. How it works: see Settings in the app.")
 end
 
+-- The first time in a stolen car with this save (HoodRaticus): that it can be sold. Once, and only while nothing else goes on.
+function cfg.watch_street()
+    if clock >= cfg.street_until or not book.helped or #notices > 0 or waiting ~= nil or meeting ~= nil or robbed ~= nil
+        or UI.busy() then
+        return
+    end
+    cfg.street_until = 0
+    book.hinted = true
+    book_dirty = true
+    tell("Want to sell this stolen ride?")
+    tell("Register it at Pay 'n' Spray first.")
+    tell("Then sell it in Curbside.")
+end
+
 -- Is the game's phone in the player's hand? In a car only the first question works.
 local function phone_out()
     local call = vise.native.call
@@ -3805,6 +3828,9 @@ vise.on_tick(function(dt)
     end
     if not book.helped then
         watch_help()
+    end
+    if not book.hinted and cfg.street_until > 0 then
+        cfg.watch_street()
     end
     watch_orders()
     cfg.watch_restock()

@@ -232,6 +232,8 @@ return { name = "Français", texts = {
 ["Wrecks and saves"] = "Accidents, sauvegardes",
 ["Hard crashes stay in a car's history and lower its price, even after a repair. Orders, listings and history are part of your story save, so an older save brings back the older ones."]
  = "Les gros accidents restent au dossier et baissent le prix, même après réparation. Commandes, annonces et historique font partie de votre sauvegarde : une plus ancienne ramène les anciens.",
+["Want to sell this stolen ride?"] = "Vendre ce véhicule volé ?",
+["Register it at Pay 'n' Spray first."] = "Immatriculez-le d'abord à Pay 'n' Spray.", ["Then sell it in Curbside."] = "Vendez-le ensuite dans Curbside.",
 ["New on your phone: Curbside."] = "Nouveau sur votre portable : Curbside.", ["Buy and sell cars there."] = "Achetez et vendez des voitures.",
 ["How it works: see Settings in the app."] = "Aide : voir Paramètres dans l'appli.",
 
